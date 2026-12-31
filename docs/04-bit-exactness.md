@@ -97,6 +97,18 @@ differing sample.
 
 The checksum code is in the test build only. It costs no flash in the product.
 
+### Exact definitions
+
+**Generator.** A 16-bit state `g`, never zero, advanced by
+`g ^= g << 7; g ^= g >> 9; g ^= g << 8`, each kept to 16 bits. The sample is
+`g` read as a signed 16-bit value, shifted right by an amplitude setting.
+
+**Checksum.** Two 16-bit words, both starting at zero. For each output value
+`v`, taken to 16 bits: `s1 = s1 + v`, then `s2 = rotl(s2, 1) + s1`, both kept
+to 16 bits. The outputs of a sample enter in the order listed in
+`02-decision.md`, flags last as one value (ready + 2 × clipped). The
+checksum is `s2 * 65536 + s1`.
+
 ## Four levels
 
 1. **Python against C on the desktop.** All synthetic cases, all recorded

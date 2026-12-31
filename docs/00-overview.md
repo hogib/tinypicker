@@ -138,7 +138,7 @@ a runtime and constraint-aware fitting in place of post-training quantisation.
 2. Number of bands, sample rate and the false-alarm rate at which recall is
    reported.
 
-Decided 2027-01-01: the licence is GPLv3 (`LICENSE`); the baselines are run
+Decided 2027-01-01: the licence is GPL-3.0-or-later (`LICENSE`); the baselines are run
 with the ayzek binary, not vendored (`05-evaluation.md`).
 
 ## Related work, not yet read

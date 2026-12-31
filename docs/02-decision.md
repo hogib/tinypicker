@@ -136,6 +136,45 @@ with the hold driven by the *rule* start's triggers, which is an
 approximation. Every number that is reported, and the stopping rule, comes
 from a full run of the exact integer reference with the final constants.
 
+## Exact definition
+
+This section is the specification the Python reference and the C implement.
+It runs once per sample, after the front end's step. Arithmetic version: 1.
+
+**Constants.** Clip `C`; weights `w[i]` for the `2*nb - 1` terms, each one of
+0, ±1, ±2, ±4; thresholds `T_on`, `T_off`; hold `H`, release `R`, refractory
+`F` and strong window `W`, all in samples; strong levels `A[j]`, each a level
+or "not set".
+
+**State.** `state` (0 idle, 1 event, 2 strong); `run`; `quiet`; `since`, the
+samples since the last trigger, starting at `F` and stopping at 65535; `age`,
+stopping at 511.
+
+**Per sample:**
+
+1. Score. `c[j] = clip(rat[j], 0, C)`; `p[j] = min(c[j], c[j+1])`. The terms
+   are `c[0] .. c[nb-1]` then `p[0] .. p[nb-2]`, and `z` is the sum of
+   `w[i] * term[i]`.
+2. Counters. `since` increases by one. If `run > 0` or `state > 0`, `age`
+   increases by one.
+3. Clipping. If `x` is -32768 or 32767: if `state` is 0, `age` and `since`
+   are set to 0; `state` becomes 2 and `quiet` 0.
+4. Otherwise, in state 0, when the front end is ready and `since >= F`: if
+   `z >= T_on`, `run` increases by one, and `age` is set to 0 when it becomes
+   1; else `run` is 0. When `run` reaches `H`: `state` becomes 1, `since` 0,
+   `quiet` 0. When the front end is not ready or `since < F`, `run` is 0.
+5. In state 1 or 2: if `z < T_off`, `quiet` increases by one, else it is 0.
+   When `quiet` reaches `R`: `state` and `run` become 0. In state 1, while
+   `since <= W`: if `lev[j] >= A[j]` for any band with a level set, `state`
+   becomes 2.
+6. The hold flag for the next sample is `state > 0`.
+
+A clipped sample ends at step 3. A sample that is in state 0 at step 4 ends
+there, whether or not it triggers.
+
+**Outputs per sample:** `rat[0 .. nb-1]`, `lev[0 .. nb-1]`, `z`, `state`,
+`age`, and two flags (ready, clipped).
+
 ## Memory and code
 
 | | bytes of RAM |

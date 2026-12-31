@@ -111,6 +111,13 @@ both envelopes are converted to a base-2 logarithm and subtracted.
 - **Outputs per band.** `lev`, the logarithm of the short envelope, for the
   amplitude gate. `rat`, short minus long, for detection. Each fits in one
   signed byte.
+- **Baseline floor.** The long envelope's level is never taken as lower than
+  a constant `floor` (default 0, which is one count). Without it a band that
+  sits below one count, which happens at low gain on a quiet station and on
+  an all-zero test input, has a baseline of nearly nothing, and the first
+  stray count looks like an enormous rise. The floor says that a rise is
+  measured against at least one count of background. Found by the first test
+  of the reference (2027-01-01): all-zero input triggered.
 - **Rate.** The envelopes are updated at every sample. The logarithms are
   taken for one band per sample in turn, so each band's features are 40 ms old
   at most and the cost per sample is bounded.
@@ -160,6 +167,7 @@ the simulator before it is relied on.
 | fixed by this design | searched on development data |
 |---|---|
 | one-pole smoothers with power-of-two coefficients | number of bands (4, or 5 with the 22 Hz split) |
+| | baseline floor |
 | bands as differences of neighbours | short-envelope shift `s` (4 to 7) |
 | rectification, not squaring | long-envelope shift `l` (8 to 12) |
 | logarithm in 1/8 octave steps | whether the long envelope is held or only slowed during an event |
@@ -181,6 +189,51 @@ uint8_t tp_front_ready(void);                    /* long envelope has settled */
 The same source is compiled for the desktop and for the chip. The Python
 reference implements the same five functions and must agree with it on every
 output for every input sample.
+
+## Exact definition
+
+This section is the specification the Python reference and the C implement.
+`>>` rounds toward minus infinity. `nb` is the number of bands (4, or 5).
+Arithmetic version: 1.
+
+**State.** Smoothers `Y[k]`, short envelopes `S[j]`, long envelopes `L[j]`,
+all 32-bit signed and stored scaled (below); ratios `rat[j]`, 8-bit signed;
+a sample counter `n` and a band index `r`; all zero at start.
+
+**Per sample `x`** (16-bit signed), with the hold flag from the previous
+sample's decision:
+
+1. Smoothers. For shift `k`, `Y[k]` holds the smoother's value times `2^k`:
+   `Y[k] = Y[k] - (Y[k] >> k) + x`, and its value is `y[k] = Y[k] >> k`.
+   With four bands the shifts are 1, 2, 3, 4. With five bands a first
+   smoother with coefficient 3/4 is added, held times 4:
+   `Y = (Y >> 2) + x + (x << 1)`, value `Y >> 2`.
+2. Bands. With `y[-1] = x`, `b[j] = sat16(y[j-1] - y[j])` for `j = 0 .. nb-1`,
+   and `a[j] = abs(b[j])`, with 32767 for -32768.
+3. Short envelope, held times `2^s`: `S[j] = S[j] - (S[j] >> s) + a[j]`.
+4. Long envelope, held times `2^l`. When the hold flag is clear:
+   `L[j] = L[j] - (L[j] >> l) + a[j]`. When it is set: no change in *hold*
+   mode; in *slow* mode `L[j] = L[j] - (L[j] >> (l+2)) + (a[j] >> 2)`.
+5. One ratio is refreshed, for band `j = r`; then `r` moves to the next
+   band, returning to 0 after the last:
+   `rat[j] = sat8(lev[j] - max(base[j], floor))`, with `lev[j]` as below and
+   `base[j] = log2q(L[j]) - 8*l`, the long envelope's level. `floor` is a
+   constant.
+6. `n` increases by one, stopping at `2^l`. The front end is ready when
+   `n = 2^l`.
+
+**Logarithm.** `log2q(v)` for `v >= 1`: with `m` the position of the highest
+set bit, `8*m` plus the three bits below it (taken as zero where `v` has
+none). `log2q(0) = 0`. It is applied to the scaled envelopes, which keeps
+the precision below one count.
+
+**Level.** `lev[j] = log2q(S[j]) - 8*s`, computed from the current `S[j]`
+whenever it is needed. It is not stored.
+
+**Ranges.** `|Y[k]| < 2^(16+k)`, `0 <= S[j] < 2^(15+s)`,
+`0 <= L[j] < 2^(15+l)`; with `s <= 7` and `l <= 12` all fit in 32 bits.
+`lev` lies in -56 .. 119. The reference checks every one of these on every
+update.
 
 ## Risks
 
