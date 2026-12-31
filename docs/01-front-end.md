@@ -155,12 +155,32 @@ saving 8 bytes at the cost of earlier saturation.
 
 ## Processing cost
 
-At a 1 MHz CPU clock and 100 samples per second there are 10,000 clock cycles
-per sample. The work per sample is 4 smoother updates, 8 envelope updates and
-one logarithm pair, each a few 32-bit additions and shifts. Shifts on this CPU
-move one bit per instruction, so a 32-bit shift by 12 is the costliest single
-step. The estimate is well under 2,000 cycles per sample. It is measured in
-the simulator before it is relied on.
+Measured on 2027-01-01 with the size skeleton (`make skel`: the front end
+alone, default constants, `msp430-elf-gcc` 15.2 at `-Os`) in `mspdebug`'s
+simulator, over 400 samples of alternating loud and quiet input:
+
+| | measured | estimate before |
+|---|---:|---:|
+| clock cycles per sample | about 4,750 | under 2,000 |
+| code, front-end functions | about 650 bytes | 640 bytes |
+| static RAM, front end | 55 bytes | 54 bytes |
+| stack, deepest front-end call | 24 bytes | not estimated |
+
+- **The cycle estimate was wrong by more than a factor of two.** At a 1 MHz
+  CPU clock a sample period is 10,240 cycles, so the front end takes 46% of
+  it, not under 20%. It still fits, with about 5,500 cycles left for the
+  decision, the converter interrupts and the serial output.
+- **Why.** The CPU shifts one bit per instruction and a 32-bit shift is done
+  by a library loop (`__mspabi_sral`). The front end makes twelve such shifts
+  per sample, by up to 11 or 12 bits. I have not measured the split between
+  them and the logarithm.
+- **Ways to reduce it, not yet tried:** shifts by 8 or more done as a byte
+  move plus a short shift; long-envelope shifts restricted to 8 and 12; a
+  16-bit short envelope; or a faster CPU clock with the converter's clock
+  divided down, at more supply current.
+- **The whole skeleton image is 930 bytes.** About 280 of that is start-up
+  code, compiler support routines and the skeleton's own loop, some of which
+  the product can drop with its own minimal start-up.
 
 ## What is fixed and what is searched
 
@@ -207,7 +227,7 @@ sample's decision:
    `Y[k] = Y[k] - (Y[k] >> k) + x`, and its value is `y[k] = Y[k] >> k`.
    With four bands the shifts are 1, 2, 3, 4. With five bands a first
    smoother with coefficient 3/4 is added, held times 4:
-   `Y = (Y >> 2) + x + (x << 1)`, value `Y >> 2`.
+   `Y = (Y >> 2) + 3*x`, value `Y >> 2`.
 2. Bands. With `y[-1] = x`, `b[j] = sat16(y[j-1] - y[j])` for `j = 0 .. nb-1`,
    and `a[j] = abs(b[j])`, with 32767 for -32768.
 3. Short envelope, held times `2^s`: `S[j] = S[j] - (S[j] >> s) + a[j]`.

@@ -43,6 +43,7 @@ and not on the PC.
 | widening to `int` | the difference of two 16-bit values needs 17 bits: fine in a 32-bit `int`, overflow in a 16-bit one | every operation goes through a small set of typed helpers (`sub16_sat`, `shr32`, ...); no bare `int` or `long` anywhere |
 | literals | `1 << 15` is negative on the chip | every literal that takes part in a shift or a 32-bit sum has an explicit width |
 | right shift of a negative value | left to the compiler by the C standard | a compile-time assertion in both builds that `-1 >> 1 == -1` |
+| left shift of a negative value | undefined in C, though it "works" on both machines | signed values are never shifted left; doubling is done by addition. Found by the sanitizer in the five-band smoother, 2027-01-01 |
 | signed overflow | undefined in C | every stored quantity has a declared range (below); sums that could exceed it saturate explicitly |
 | absolute value of the most negative number | does not fit | `abs16_sat` returns 32767 |
 | shift by the word length or more | undefined | shift counts are constants from the generated header, checked against the word length at compile time |

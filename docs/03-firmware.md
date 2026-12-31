@@ -116,8 +116,9 @@ timer interrupt (while a byte is being sent): load next bit
 - **Interrupts do almost nothing.** All filtering and the decision run in the
   main loop. That keeps the interrupt routines short and the stack shallow,
   which matters with 128 bytes of RAM.
-- **Timing.** A sample arrives every 10.24 ms. Processing is estimated at
-  under 2 ms at 1 MHz. Conversions keep arriving during processing; their
+- **Timing.** A sample arrives every 10.24 ms. The front end alone was
+  measured at about 4.75 ms at 1 MHz (`01-front-end.md`); the decision is
+  still to be added to that. Conversions keep arriving during processing; their
   interrupt only adds to the sum.
 - **Overrun.** If a new sample is complete before the previous one has been
   processed, a counter is incremented and reported in the status. It should
@@ -159,7 +160,10 @@ Flash, 2,048 bytes including the 32-byte interrupt vector table:
 | vector table | 32 |
 | **total** | **about 1,400** |
 
-These are guesses. The largest uncertainty is the front end: 32-bit shifts by
+The front-end rows were measured on 2027-01-01 (`01-front-end.md`,
+*Processing cost*): about 650 bytes for the front end and logarithm together,
+against 640 estimated, and 55 bytes of RAM against 54. The other rows are
+still guesses. Before the measurement the largest uncertainty was the front end: 32-bit shifts by
 several bits are slow and bulky on a 16-bit CPU that shifts one bit per
 instruction, and the compiler may call library helpers for them. The first
 task of the implementation is a skeleton that compiles the front end alone,

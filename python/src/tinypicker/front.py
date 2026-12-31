@@ -30,7 +30,7 @@ class FrontEnd:
         y = [0] * self.nb
         for k, (shift, three_quarters) in enumerate(self.smoothers):
             if three_quarters:
-                v = shr(self.Y[k], 2) + x + (x << 1)
+                v = shr(self.Y[k], 2) + 3 * x
             else:
                 v = self.Y[k] - shr(self.Y[k], shift) + x
             lim = 1 << (16 + shift)
