@@ -1,8 +1,7 @@
 # 04 · Bit-exactness
 
-Status: draft, 2027-01-01. Nothing here is implemented. Items marked
-**(verify)** have not been checked; most concern what `mspdebug` can do and
-are checked once it is installed.
+Status: draft, 2027-01-01. The Python reference exists; the C does not. The
+simulator's abilities were checked on 2027-01-01 with a small test program.
 
 The claim in `05-evaluation.md` is scored on the desktop. It is a claim about
 the device only if the device computes the same numbers. This document says
@@ -119,8 +118,10 @@ checksum is `s2 * 65536 + s1`.
 2. **C on the desktop against the chip's code in a simulator.** A test build
    of the firmware replaces the converter with the on-chip generator, runs a
    fixed number of samples and leaves the checksum in memory. `mspdebug`'s
-   simulator runs it and the checksum is read back **(verify that the
-   simulator runs this chip's code and allows memory to be read afterwards)**.
+   simulator runs it and the checksum is read back. Checked on 2027-01-01
+   with a test program: the simulator ran F2013 code to a breakpoint, memory
+   read back gave the same 32-bit result as Python, `int` was 2 bytes and
+   `-1 >> 1` was -1.
    This catches the 16-bit `int` hazards and compiler differences. Runs in
    `make test` once the toolchain is installed.
 
@@ -136,9 +137,12 @@ checksum is `s2 * 65536 + s1`.
 ### Recorded excerpts on the chip
 
 The excerpts do not fit in 2 KB of flash. Two ways to run them at levels 2
-and 3, both to be tried **(verify)**:
+and 3:
 
-- in the simulator, load the excerpt into memory the real chip does not have;
+- in the simulator, load the excerpt into memory the real chip does not have.
+  The simulator models the CPU with a flat 128 KB of memory and has a command
+  to load raw data at an address, so this should work; it has not been tried
+  with an excerpt yet;
 - through the debugger, write one sample into memory, run to a breakpoint,
   repeat. Slow, but a few thousand samples take minutes.
 
@@ -148,8 +152,9 @@ desktop build is measured to confirm it.
 
 ## Measurements taken with the same test build
 
-- **Cycles per sample**, from the simulator **(verify that it counts
-  cycles)**, to replace the estimate in `01-front-end.md`.
+- **Cycles per sample**, from the simulator, to replace the estimate in
+  `01-front-end.md`. The simulator's tracer device reports the clock count
+  (checked 2027-01-01: 223,340 cycles for the test program).
 - **Stack depth.** The stack area is filled with a known pattern before the
   run and inspected afterwards. This is the measured counterpart of the
   compiler's estimate used by the budget gate.

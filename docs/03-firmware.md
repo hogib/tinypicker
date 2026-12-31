@@ -178,9 +178,22 @@ to replace this table with measured sizes.
   - `make fw`: the firmware image;
   - `make check`: the budget gate, which fails when code exceeds 1,900 bytes,
     static RAM exceeds 76 bytes, or the stack estimate exceeds its limit.
-- **Flashing and debugging.** `mspdebug` with the eZ430 stick, which the
-  kernel presents as `/dev/ttyUSB0` **(verify the driver name with the
-  installed mspdebug)**.
+- **Flashing and debugging.** `mspdebug uif -d /dev/ttyUSB0` with the eZ430
+  stick. The user must be in group `uucp` to open that device. Connecting to
+  the stick has not been tried yet for that reason.
+- **Toolchain as installed, 2027-01-01.** `msp430-elf-gcc` 15.2.0, binutils
+  2.45, newlib 4.5.0, TI's device files 9.3.1.2, mspdebug 0.26. GCC 15.2 was
+  built from the AUR recipes with `CXX="x86_64-pc-linux-gnu-g++ -std=gnu++17"`
+  added, because the system's GCC 16 does not compile one of its libraries
+  otherwise. TI's support files have to be downloaded in a browser; TI's
+  server refuses makepkg's download.
+- **First compile.** A 30-line test program for the F2013 (the test
+  generator, a 32-bit sum with a shift) compiles with warnings as errors and
+  links to 432 bytes of code. That includes the start-up code and the
+  compiler's helper routine for 32-bit shifts, so the helper question in the
+  flash estimate is real: a variable or multi-bit 32-bit shift pulls in
+  library code. The linker prints a harmless warning about segment
+  permissions with TI's linker script.
 
 ## Testing on the chip
 
