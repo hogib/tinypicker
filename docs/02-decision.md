@@ -1,0 +1,181 @@
+# 02 · Decision
+
+Status: draft, 2027-01-01. Nothing here is implemented or measured. The
+choices under *Decided* were fixed by the user on 2027-01-01.
+
+The decision stage reads the front end's per-band ratios and levels
+(`01-front-end.md`) and keeps one of three states: idle, event, strong event.
+It is the only learned part of tinypicker.
+
+## Inputs
+
+For each of the four bands, refreshed in turn every fourth sample:
+
+- `rat[k]`: short envelope over long envelope, as a base-2 logarithm in 1/8
+  octave steps;
+- `lev[k]`: the short envelope's level in the same units.
+
+Band 0 is above 11 Hz, band 3 is 1 to 2 Hz.
+
+## Score
+
+```
+c[k] = clip(rat[k], 0, C)                    k = 0..3   single bands
+p[j] = min(c[j], c[j+1])                     j = 0..2   neighbouring pairs
+z    = sum over the 7 terms of  ± (term << n)
+```
+
+- **Single-band terms** say how far one band has risen above its own
+  baseline.
+- **Pair terms** are large only when two neighbouring bands have both risen.
+  bandsnet's rule-based trigger used exactly this condition and recovered
+  onsets that its network missed. A minimum costs a comparison, no
+  multiplication.
+- **Clip.** `C` limits what one band can contribute, as FilterPicker clips its
+  characteristic function, so a single large value does not stand in for
+  agreement between bands.
+- **Weights.** Each term has a sign and a shift `n`, or is switched off. A
+  negative weight lets the score count a rise in one band alone against an
+  event, for example a spike confined to the top band.
+- **No sigmoid.** Only the comparison of `z` with a threshold matters, so the
+  logistic function is never evaluated on the chip. "Logistic" below names a
+  way of fitting the weights, not something in the firmware.
+
+Seven signed shifts, one clip level and the thresholds below are everything
+the chip stores for the decision: about a dozen bytes of constants.
+
+### Special cases inside the family
+
+Two settings reproduce the classical triggers in this front end's terms, and
+are scored as reference rows in every table:
+
+- **one ratio:** the pair and single terms set so that `z` follows the largest
+  band, the nearest equivalent of FilterPicker's "maximum over bands";
+- **sum of bands:** all single terms equal, no pair terms, the nearest
+  equivalent of a broadband STA/LTA.
+
+They show how much of any gain comes from the learned combination and how
+much from the front end alone. They do not replace the real baselines of
+`05-evaluation.md`.
+
+## States
+
+```
+          z >= T_on for H decisions            gate passes within W
+  IDLE  ------------------------------> EVENT ----------------------> STRONG
+   ^                                      |                             |
+   |        z < T_off for R seconds       |                             |
+   +--------------------------------------+-----------------------------+
+```
+
+- **Trigger.** `z` at or above `T_on` for `H` consecutive decisions. `H` is
+  the hold; bandsnet's rule used 0.3 s. The declared delay is `H` by
+  construction.
+- **Onset time.** The chip cannot keep past samples, so the onset is the
+  first sample of the run that led to the trigger. The chip reports its
+  **age**: a counter started at that sample. The receiver subtracts the age
+  from its own clock. A fixed offset between that sample and the reference P,
+  measured on the search split, is applied by the receiver, not by the chip.
+- **Release.** `z` below `T_off` for `R` seconds returns to idle. A new
+  trigger is not accepted until 5 s after the previous trigger. The baselines
+  are run with the same interval (`05-evaluation.md`).
+- **Long-envelope hold.** In EVENT and STRONG the front end's long envelopes
+  are held (`01-front-end.md`). The search also tries slowing them instead.
+
+## Strong event
+
+The on-site question is whether shaking at this station will become strong.
+The gate answers it from the first seconds after the trigger.
+
+- **Gate.** Within `W` seconds of the trigger, the state becomes STRONG when
+  `lev[k]` reaches `A[k]` in any band for which a level is set.
+- **Clipping.** A sample at the converter's limit sets STRONG at once. A
+  saturated input is treated as strong motion, not as missing data.
+- **What "strong" means for scoring.** The ground truth is the station's own
+  later motion: an onset is strong when the peak of the 24-bit vertical
+  record in the 60 s after P exceeds a level `Y`. This needs no instrument
+  gain, since prediction and truth are in the same station's counts. Giving
+  `Y` a physical meaning for the testbed station is left to `07-analog.md`.
+- **`Y`, `W`.** `W` is 3 s. `Y` is set on the search split so that about the
+  strongest 5% of expected onsets count as strong. Strong
+  onsets are few, so this gate is fitted with little data and its scores are
+  reported as counts (`05-evaluation.md`).
+
+## Finding the constants
+
+All of this runs on the search split only.
+
+1. **Features once per front-end setting.** For each choice of the envelope
+   shifts `s` and `l`, the integer reference computes `rat` and `lev` for all
+   search data once and stores them at the decision rate. Any weight setting
+   is then scored from the stored features without rerunning the filters.
+2. **Threshold from the false-alarm rate, not searched.** For any weights,
+   `T_on` is the lowest threshold whose false-alarm rate on the screened noise
+   is at or below the target. Every candidate is therefore compared at the
+   operating point. The score is in whole steps, so the rate reached is
+   usually a little under the target; the rate reached is reported.
+3. **Two starting points.**
+   - *Fitted:* a logistic regression in floating point on the seven terms,
+     onset samples against screened noise, with its weights rounded to signed
+     powers of two.
+   - *Rule:* bandsnet's rule written in these terms (pair terms on, single
+     terms off).
+4. **Direct search.** From each start, coordinate descent on recall at the
+   target false-alarm rate: change one constant at a time among its few
+   allowed values, keep the change when recall improves. With about twelve
+   constants of five to eight values each, a pass is cheap.
+5. **Output.** The best setting is written as a C header of constants, with a
+   provenance record beside it (data hashes, commit, search log).
+
+### The hold makes the features depend on the decision
+
+Holding the long envelope during an event means the features after a trigger
+depend on when the trigger happened, so stored features are exact only up to
+the first trigger of each stretch of data. The search uses features computed
+with the hold driven by the *rule* start's triggers, which is an
+approximation. Every number that is reported, and the stopping rule, comes
+from a full run of the exact integer reference with the final constants.
+
+## Memory and code
+
+| | bytes of RAM |
+|---|---:|
+| state | 1 |
+| run counter for `H` | 1 |
+| age counter | 2 |
+| release and refractory counter | 2 |
+| strong-window counter | 1 |
+| **decision** | **7** |
+
+With the front end's 54 that is 61 of 128 bytes. The constants live in flash.
+The score is seven clipped values, three minima and seven shifted additions
+per decision, which is small beside the front end's work.
+
+## Risks
+
+- **Too few degrees of freedom.** Twelve constants may not express what
+  separates an onset from noise. Then tinypicker lands near its own "one
+  ratio" reference row, and the stopping rule ends the project.
+- **Too many for the data.** Twelve constants are few, but the search
+  optimises the reported metric directly. The split by station and the single
+  use of the validation split are the guard; the search split's score is
+  never reported as a result.
+- **Onset labels.** Samples labelled "onset" depend on the reference P, which
+  comes from a predicted time refined on the waveform. Wrong labels blur the
+  fitted start. The direct search scores triggers against tolerances, so it
+  is less sensitive to this than the fit is.
+- **The pair term is a guess.** It encodes one finding from another project's
+  validation set. If it does not help, the search switches it off, and that
+  is reported.
+- **Strong gate.** It is fitted on a handful of events. It may not transfer
+  to another station or gain, and the document makes no claim that it does.
+
+## Decided
+
+Fixed by the user on 2027-01-01:
+
+1. Strong gate: a 3 s window; "strong" is about the strongest 5% of expected
+   onsets on the search split.
+2. Two sets of constants: one for 1 false alarm per hour (the headline) and
+   one for 0.1 per hour (the alarm setting), reported side by side.
+3. Allowed weights: off, ±1, ±2, ±4, that is shifts 0 to 2.
