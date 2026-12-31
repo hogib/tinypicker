@@ -144,7 +144,7 @@ It runs once per sample, after the front end's step. Arithmetic version: 1.
 **Constants.** Clip `C`; weights `w[i]` for the `2*nb - 1` terms, each one of
 0, ±1, ±2, ±4; thresholds `T_on`, `T_off`; hold `H`, release `R`, refractory
 `F` and strong window `W`, all in samples; strong levels `A[j]`, each a level
-or "not set".
+(-56 to 119, the range a level can take) or "not set".
 
 **State.** `state` (0 idle, 1 event, 2 strong); `run`; `quiet`; `since`, the
 samples since the last trigger, starting at `F` and stopping at 65535; `age`,
@@ -177,18 +177,23 @@ there, whether or not it triggers.
 
 ## Memory and code
 
+As implemented in `firmware/tp_decide.c` (2027-01-01):
+
 | | bytes of RAM |
 |---|---:|
 | state | 1 |
 | run counter for `H` | 1 |
+| quiet counter for `R` | 2 |
+| samples since the last trigger | 2 |
 | age counter | 2 |
-| release and refractory counter | 2 |
-| strong-window counter | 1 |
-| **decision** | **7** |
+| score (kept for the test outputs) | 2 |
+| **decision** | **10** |
 
-With the front end's 54 that is 61 of 128 bytes. The constants live in flash.
-The score is seven clipped values, three minima and seven shifted additions
-per decision, which is small beside the front end's work.
+The first estimate was 7. With the front end's 55 that is 65 of 128 bytes
+before start-up variables, the converter and the serial output. The code is
+about 460 bytes (the estimate was 300). The weights are compile-time
+constants, so each product becomes nothing, a negation or additions, and no
+multiply routine is linked; a term with weight 0 costs no code.
 
 ## Risks
 

@@ -53,7 +53,7 @@ class Constants:
         need(0 <= self.refractory <= 65535, "refractory must be 0..65535 samples")
         need(0 <= self.strong_window <= 65535, "strong_window must be 0..65535 samples")
         need(len(self.strong_level) == self.bands, "strong_level: one entry per band")
-        need(all(a is None or -128 <= a <= 127 for a in self.strong_level), "strong_level entries must fit 8 bits")
+        need(all(a is None or -56 <= a <= 119 for a in self.strong_level), "strong_level entries must be -56..119, the range of a level")
         need(self.arith_version == ARITH_VERSION, f"arith_version {self.arith_version} is not {ARITH_VERSION}")
 
     def to_json(self) -> str:

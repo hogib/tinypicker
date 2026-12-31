@@ -1,7 +1,10 @@
 # 04 · Bit-exactness
 
-Status: draft, 2027-01-01. The Python reference exists; the C does not. The
-simulator's abilities were checked on 2027-01-01 with a small test program.
+Status: 2027-01-01. Levels 1 and 2 are implemented and pass
+(`python/tests/test_c_front.py`, `test_c_picker.py`, `test_sim.py`). Level 3,
+on the real chip, cannot run yet: the test build does not fit in the chip's
+128 bytes of RAM (`03-firmware.md`, *Memory budget*). Level 4 waits for the
+product firmware.
 
 The claim in `05-evaluation.md` is scored on the desktop. It is a claim about
 the device only if the device computes the same numbers. This document says
@@ -124,7 +127,10 @@ checksum is `s2 * 65536 + s1`.
    read back gave the same 32-bit result as Python, `int` was 2 bytes and
    `-1 >> 1` was -1.
    This catches the 16-bit `int` hazards and compiler differences. Runs in
-   `make test` once the toolchain is installed.
+   `make test`. The simulator build places the stack in memory the chip does
+   not have, so that this level tests the arithmetic alone; whether the stack
+   fits is measured by the same test and reported, and is a separate
+   question.
 
 3. **The same test build on the real chip.** Flashed with the stick, run, and
    the checksum read through the debugger. Done by hand before any firmware

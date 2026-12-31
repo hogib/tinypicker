@@ -155,32 +155,28 @@ saving 8 bytes at the cost of earlier saturation.
 
 ## Processing cost
 
-Measured on 2027-01-01 with the size skeleton (`make skel`: the front end
-alone, default constants, `msp430-elf-gcc` 15.2 at `-Os`) in `mspdebug`'s
-simulator, over 400 samples of alternating loud and quiet input:
+Measured on 2027-01-01 in `mspdebug`'s simulator (`msp430-elf-gcc` 15.2 at
+`-Os`, default constants, alternating loud and quiet input):
 
 | | measured | estimate before |
 |---|---:|---:|
-| clock cycles per sample | about 4,750 | under 2,000 |
+| clock cycles per sample, front end and decision together | about 3,550 | under 2,000 for the front end |
 | code, front-end functions | about 650 bytes | 640 bytes |
 | static RAM, front end | 55 bytes | 54 bytes |
-| stack, deepest front-end call | 24 bytes | not estimated |
+| stack frame of the front-end step | 24 bytes | not estimated |
 
-- **The cycle estimate was wrong by more than a factor of two.** At a 1 MHz
-  CPU clock a sample period is 10,240 cycles, so the front end takes 46% of
-  it, not under 20%. It still fits, with about 5,500 cycles left for the
-  decision, the converter interrupts and the serial output.
-- **Why.** The CPU shifts one bit per instruction and a 32-bit shift is done
-  by a library loop (`__mspabi_sral`). The front end makes twelve such shifts
-  per sample, by up to 11 or 12 bits. I have not measured the split between
-  them and the logarithm.
-- **Ways to reduce it, not yet tried:** shifts by 8 or more done as a byte
-  move plus a short shift; long-envelope shifts restricted to 8 and 12; a
-  16-bit short envelope; or a faster CPU clock with the converter's clock
-  divided down, at more supply current.
-- **The whole skeleton image is 930 bytes.** About 280 of that is start-up
-  code, compiler support routines and the skeleton's own loop, some of which
-  the product can drop with its own minimal start-up.
+- **The cycle estimate was too low.** At a 1 MHz CPU clock a sample period is
+  10,240 cycles, so the processing takes about 35% of it. It fits, with about
+  6,500 cycles left for the converter interrupts and the serial output.
+- **An earlier figure of 4,750 for the front end alone was inflated.** The
+  first skeleton read every band's level on every sample, four extra
+  logarithms that the real code does not take. The figure above is from the
+  skeleton that runs the front end and the decision as the product will.
+- **Why it is still more than estimated.** The CPU shifts one bit per
+  instruction and a 32-bit shift is a library loop (`__mspabi_sral`). The
+  front end makes twelve such shifts per sample, by up to 11 or 12 bits.
+- **RAM, not time or flash, is the limit that does not hold.** See
+  `03-firmware.md`, *Memory budget*.
 
 ## What is fixed and what is searched
 

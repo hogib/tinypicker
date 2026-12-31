@@ -116,9 +116,8 @@ timer interrupt (while a byte is being sent): load next bit
 - **Interrupts do almost nothing.** All filtering and the decision run in the
   main loop. That keeps the interrupt routines short and the stack shallow,
   which matters with 128 bytes of RAM.
-- **Timing.** A sample arrives every 10.24 ms. The front end alone was
-  measured at about 4.75 ms at 1 MHz (`01-front-end.md`); the decision is
-  still to be added to that. Conversions keep arriving during processing; their
+- **Timing.** A sample arrives every 10.24 ms. Front end and decision
+  together were measured at about 3.55 ms at 1 MHz (`01-front-end.md`). Conversions keep arriving during processing; their
   interrupt only adds to the sum.
 - **Overrun.** If a new sample is complete before the previous one has been
   processed, a counter is incremented and reported in the status. It should
@@ -131,43 +130,57 @@ timer interrupt (while a byte is being sent): load next bit
 
 ## Memory budget
 
-RAM, 128 bytes:
+Measured on 2027-01-01 with the skeletons and the test build (`make skel`,
+`python/tests/test_sim.py`), four bands, default constants.
 
-| | bytes |
-|---|---:|
-| front end | 54 |
-| decision | 7 |
-| conversion sum, count, sample, flags | 9 |
-| serial: byte being sent, bit count, interval counter | 4 |
-| **static total** | **74** |
-| left for the stack | 54 |
+**RAM, 128 bytes. It does not fit as the code stands.**
 
-The stack must hold the main loop's deepest call plus one interrupt frame.
-The compiler's per-function stack report is added up in the build, and the
-build fails above 40 bytes, which leaves 14 spare.
+| | bytes | |
+|---|---:|---|
+| front end | 55 | measured |
+| decision | 10 | measured |
+| start-up and C library variables | about 10 | measured; removable with a minimal start-up |
+| conversion sum, count, sample, flags | 9 | estimate |
+| serial: bytes being sent, bit count, interval counter | 4 | estimate |
+| **static total** | **about 88**, 78 without the start-up variables | |
+| left for the stack | 40 to 50 | |
+| stack the processing needs | about 40 | measured: 54 to 56 in the test build, whose own main loop takes 14 |
+| stack for the main loop and one interrupt | about 14 | estimate |
 
-Flash, 2,048 bytes including the 32-byte interrupt vector table:
+- **The test build already overflows.** With the chip's memory map it has 76
+  bytes of variables and needs 54 bytes of stack: 130 of 128. The stack ran
+  into the variables and the checksum came out wrong. With the stack moved
+  to memory only the simulator has, the same code gives the reference's
+  checksum, so the arithmetic is right and the memory is what fails.
+- **The product is a few bytes over by this count**: about 78 static plus
+  about 54 of stack.
+- **Five bands do not fit at all**: 90 bytes static and 62 of stack.
+- **Ways to recover bytes, not yet tried:** 16-bit short envelopes (8 bytes
+  static, and fewer cycles); a minimal start-up (about 10 bytes static);
+  restructuring the front-end step so its frame is smaller than 24 bytes;
+  dropping the stored score from the product (2 bytes); a one-byte release
+  counter if the release time allows.
+- **The budget gate** (code, static RAM and stack limits enforced by the
+  build) is not written yet. This measurement is what it has to enforce.
 
-| | estimate, bytes |
-|---|---:|
-| start-up and peripheral setup | 150 |
-| converter interrupt | 50 |
-| front end (32-bit shifts and additions) | 550 |
-| logarithm | 90 |
-| decision and states | 300 |
-| serial transmit | 130 |
-| outputs, watchdog, main loop | 100 |
-| vector table | 32 |
-| **total** | **about 1,400** |
+**Flash, 2,048 bytes including the 32-byte interrupt vector table.**
 
-The front-end rows were measured on 2027-01-01 (`01-front-end.md`,
-*Processing cost*): about 650 bytes for the front end and logarithm together,
-against 640 estimated, and 55 bytes of RAM against 54. The other rows are
-still guesses. Before the measurement the largest uncertainty was the front end: 32-bit shifts by
-several bits are slow and bulky on a 16-bit CPU that shifts one bit per
-instruction, and the compiler may call library helpers for them. The first
-task of the implementation is a skeleton that compiles the front end alone,
-to replace this table with measured sizes.
+| | bytes | |
+|---|---:|---|
+| front end and logarithm | about 650 | measured (estimate 640) |
+| decision, states, whole-trigger step | about 460 | measured (estimate 300) |
+| start-up and compiler support routines | about 230 | measured; partly removable |
+| converter set-up and interrupt | 100 | estimate |
+| serial transmit | 130 | estimate |
+| outputs, watchdog, main loop | 100 | estimate |
+| vector table | 32 | |
+| **total** | **about 1,700** | |
+
+The image with front end and decision is 1,350 bytes today. Flash holds, with
+less room than first estimated.
+
+**Time.** About 3,550 clock cycles per sample for front end and decision, of
+10,240 available at 1 MHz (`01-front-end.md`).
 
 ## Build
 
