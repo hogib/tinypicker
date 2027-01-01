@@ -226,6 +226,48 @@ Known weaknesses of this split, accepted with it:
   parts use stations and periods that bandsnet trained and validated on. The
   two projects' results are therefore not independent samples.
 
+## The store
+
+Agreed on 2027-01-01. The data is not held as whole days (about 49 GB per
+gain for the search part) but as windows, built once from the archive by
+`python -m tinypicker.store`:
+
+- **Event segments:** 120 s before to 150 s after each expected P, merged
+  where they overlap. The 120 s lead-in is longer than the longest settling
+  time of the long envelope (41 s).
+- **Noise segments:** 10-minute windows with a 120 s lead-in, taken from a
+  10-minute grid in a fixed pseudo-random order: one per station-day in the
+  search part, two in validation. A window is kept when it has no missing
+  sample, no catalogued event of any magnitude within 300 km whose signal
+  reaches it, and no 2-16 Hz burst of 10 dB or more.
+- **The burst test is tinypicker's own, after bandsnet's.** The level is the
+  RMS of the 2-16 Hz band in 1 s windows every 0.1 s, and the test is its
+  maximum over the window's median. bandsnet sums three sub-bands; this uses
+  one.
+- **What is stored:** the vertical component in digitiser counts, with the
+  day's median removed and the 35 Hz low-pass applied, rounded to integers,
+  and a mask of missing samples. Requantising to a gain is done when the
+  store is read, so one store serves all gains.
+- **Offset.** The day's median is removed because a digitiser's offset can be
+  a large share of the 16-bit range after division, and the device would not
+  see it: its input is the sensor's output, not the digitiser's.
+- **Reference P:** the predicted P refined by an AIC pick on the 1-45 Hz
+  band-passed vertical, within 2 s before and 3 s after the prediction,
+  accepted when the second after is at least twice the RMS of the second
+  before (copied from bandsnet).
+- **In a coda:** an onset is marked so when an earlier visible event's
+  predicted coda reaches its P.
+- **Whole days** for the unscreened false-alarm rate are not in this store
+  yet; they are a later, separate build of a few days per station.
+- **Resumable:** one output file per archive file, written under a temporary
+  name and renamed when complete. A restart skips finished files. Each run
+  appends a provenance record (arguments, parameters, commit, versions, the
+  catalogue's hash, each input's hash).
+- **Not used near file edges:** an onset within 120 s of the start of an
+  archive file has a short lead-in, since the samples before it are in the
+  previous file. Its segment is kept, and the scoring leaves out onsets whose
+  lead-in is incomplete.
+
 ## Uncertainty
 
 The search is deterministic, so there are no seeds to average. Uncertainty
