@@ -225,3 +225,125 @@ Fixed by the user on 2027-01-01:
 2. Two sets of constants: one for 1 false alarm per hour (the headline) and
    one for 0.1 per hour (the alarm setting), reported side by side.
 3. Allowed weights: off, ±1, ±2, ±4, that is shifts 0 to 2.
+
+## Version 3 (draft, not implemented)
+
+Status: 2027-01-01, draft for review. The code still implements version 2
+above. This section replaces *Exact definition* once it is accepted. It
+follows the prototype's rule with the constants its search chose under
+per-station thresholds (`05-evaluation.md`, *Second attempt*).
+
+### What changes from version 2
+
+| | version 2 | version 3 |
+|---|---|---|
+| runs | every sample | every fourth sample (a frame, 40 ms) |
+| terms | 4 bands and 3 pairs | `c_lo`, `c_hi` and `min(c_lo, c_hi)` |
+| weights | 0, ±1, ±2, ±4 | 0, 1, 2 for the bands; 0, 1, 2, 4 for the pair |
+| onset time | first sample of the run that triggered | the frame where the score last rose through `T_on - P` |
+| threshold `T_on` | one for all stations | **one per site**; every other constant shared |
+| long-envelope flag | sent to the front end | none |
+
+- **Per-site threshold.** `T_on` is the only constant that differs between
+  devices. It is the lowest value at which the site's own record gives at
+  most 2 unmatched triggers per hour. How a device gets it (a build per
+  site, or a byte in information memory that the host writes) belongs to
+  `03-firmware.md` and is open.
+- **Hold, not accumulated excess.** The search chose the hold rule under
+  per-station thresholds. The accumulated excess is left out of the
+  definition; see *Open*.
+
+### Exact definition
+
+Arithmetic version: 3. Steps 1 and 2 run on every sample, after the front
+end's step. Steps 3 to 7 run only on frames: samples whose phase `q` is 3
+(`01-front-end.md`). All counts are in frames.
+
+**Constants.** Clip `C`; weights `w_lo`, `w_hi` (0, 1 or 2) and `w_pair`
+(0, 1, 2 or 4); threshold `T_on` (per site), back-dating margin `P`, release
+margin `D` with `T_on - D >= 1`; hold `H`, release `R`, refractory `F` (125,
+that is 5 s), strong window `W` (75, that is 3 s); strong levels `A[j]`, each
+a level or "not set".
+
+**State.** `state` (0 idle, 1 event, 2 strong), `run`, `quiet`: one byte
+each; `since`, frames since the last trigger, one byte, starting at `F` and
+stopping at 255; `age`, 16-bit, stopping at 511; `z`, 16-bit.
+
+**Per sample:**
+
+1. Clipping. If `x` is -32768 or 32767: if `state` is 0, `age` and `since`
+   are set to 0; `state` becomes 2 and `quiet` 0.
+2. If the sample is not a frame, it ends here.
+
+**Per frame:**
+
+3. Score. `c[j] = clip(rat[j], 0, C)`;
+   `z = w_lo*c[0] + w_hi*c[1] + w_pair*min(c[0], c[1])`.
+4. Counters. `since` increases by one. `age` increases by one; in state 0
+   it stops at 125, otherwise at 511.
+5. In state 0, when the sample was not clipped:
+   - if `z < T_on - P`, `age` is set to 0;
+   - when the front end is ready and `since >= F`: if `z >= T_on`, `run`
+     increases by one, else `run` is 0. When `run` reaches `H`: `state`
+     becomes 1, `since` 0, `quiet` 0. Otherwise `run` is 0.
+   The frame ends here.
+6. In state 1 or 2: if `z < T_on - D`, `quiet` increases by one, else it is
+   0. When `quiet` reaches `R`: `state` and `run` become 0.
+7. In state 1, while `since <= W`: if `lev[j] >= A[j]` for a band with a
+   level set, `state` becomes 2.
+
+At a trigger `age` is the number of frames since the score last rose through
+`T_on - P`, at most 125 (5 s). It keeps counting during the event, so a
+receiver that reads it later still gets the onset by subtracting it.
+
+**Outputs per sample:** `rat[0..1]`, `lev[0..1]`, `z`, `state`, `age`, and
+two flags (ready, clipped). `z` keeps its last frame's value between frames.
+
+**Constants chosen by the prototype's search:** `C = 48` (three octaves),
+`w_lo = w_hi = 1`, `w_pair = 0`, `H = 5` (0.2 s), `P = 16`, and in the
+prototype's terms `D = 0`, `R = 1`. Per-site `T_on` on the eight search
+stations ran from 24 to 71.
+
+### Differences from the prototype that the definition accepts
+
+- The prototype ignores a run that starts inside the refractory interval
+  even if it lasts beyond it. Here such a run triggers `H` frames after the
+  interval ends.
+- The prototype has no event state. With `D = 0` and `R = 1` the event ends
+  at the first frame below `T_on`, which is the nearest equivalent.
+- Levels come from scaled integers with truncating shifts, not from a
+  floating-point logarithm.
+
+The search with the compiled trigger measures what these cost.
+
+### Memory, estimated
+
+| | bytes of RAM |
+|---|---:|
+| state, run, quiet, since | 4 |
+| age | 2 |
+| score | 2 |
+| **decision** | **8** |
+
+With the front end's 44 that is 52 static bytes against version 2's 58 and
+the limit of 60.
+
+### Finding the constants
+
+As in *Finding the constants* above, with these changes: thresholds come
+from each station's whole days, not from screened noise; the objective is
+the station-average recall among settings whose pick error and declaration
+delay are admissible; and since the front end takes no flag from the
+decision, the stored features are exact.
+
+### Open
+
+1. **How a device gets its `T_on`.** See above.
+2. **Accumulated excess.** Every fold of the leave-one-station-out check
+   under the pooled threshold chose it; the search under per-station
+   thresholds chose the hold. If the rerun's folds choose it again, it is
+   added as a second duration rule (one 16-bit accumulator in place of
+   `run`).
+3. **The 0.5-per-hour alarm setting.** With a per-site threshold it needs
+   no constants of its own, only a second `T_on` per site. Whether the other
+   constants should differ for it is not tested.

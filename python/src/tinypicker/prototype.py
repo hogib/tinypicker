@@ -361,8 +361,9 @@ def out_dir(args) -> Path:
 
 STALTA_GRID = [
     (name, band, sta, lta)
-    for name, band in (("butterworth 3-10 Hz", ("butter", 3.0, 10.0)), ("butterworth 2-10 Hz", ("butter", 2.0, 10.0)), ("chain 2.1-11 Hz", ("chain", "m")))
-    for sta, lta in ((0.5, 5.0), (1.0, 5.0), (2.0, 5.0), (0.5, 10.0), (1.0, 10.0), (2.0, 10.0), (1.0, 30.0), (2.0, 30.0), (1.0, 60.0), (2.0, 60.0))
+    for name, band in (("butterworth 3-10 Hz", ("butter", 3.0, 10.0)), ("butterworth 2-10 Hz", ("butter", 2.0, 10.0)), ("chain 2.1-11 Hz", ("chain", "m")),
+                       ("butterworth 1-10 Hz", ("butter", 1.0, 10.0)), ("butterworth 2-15 Hz", ("butter", 2.0, 15.0)))
+    for sta, lta in ((0.5, 5.0), (1.0, 5.0), (2.0, 5.0), (0.5, 10.0), (1.0, 10.0), (2.0, 10.0), (1.0, 30.0), (2.0, 30.0), (1.0, 60.0), (2.0, 60.0), (1.0, 3.0), (2.0, 3.0), (3.0, 5.0), (3.0, 10.0))
 ]  # fmt: skip
 
 

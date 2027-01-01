@@ -272,3 +272,126 @@ Fixed by the user on 2027-01-01:
 2. No medium-length envelope. The "rise over the last few seconds" that
    bandsnet's rule used is covered by trying `l = 8` (2.5 s) for the long
    envelope.
+
+## Version 3 (draft, not implemented)
+
+Status: 2027-01-01, draft for review. The code still implements version 2
+above. This section replaces *Exact definition* once it is accepted and the
+reference and the C follow it. It is the integer form of the floating-point
+prototype (`python/src/tinypicker/prototype.py`) with the constants its
+search chose under per-station thresholds (`05-evaluation.md`, *Second
+attempt*; `09-redesign.md`).
+
+### What changes from version 2
+
+| | version 2 | version 3 |
+|---|---|---|
+| bands | four, differences of four smoothers | two, `lo` (2.1–4.6 Hz) and `hi` (4.6–11 Hz), from six smoothers in a chain |
+| below 2 Hz and above 11 Hz | two of the four bands | removed before the bands, by two stages each |
+| level step | 1/8 octave | 1/16 octave |
+| short envelope | 16-bit, rectified value capped | 32-bit, no cap |
+| long envelope during an event | held or slowed | runs freely; the front end takes no flag from the decision |
+| ratios refreshed | one band per sample in turn | band `lo` and band `hi` on two of every four samples |
+
+- **Two bands, no `top`.** The prototype carried a third band (what the
+  11 Hz low-pass removed) as evidence against bursts. Under per-station
+  thresholds the search gave it weight zero. Leaving it out saves 10 bytes
+  of RAM, which pays for the uncapped short envelopes.
+- **Free-running long envelope.** The prototype was measured this way. It
+  also removes the dependence of the features on the decision, so stored
+  features are exact and the search needs no approximation
+  (`02-decision.md`).
+- **1/16 octave.** The prototype was measured with it. With 1/8 octave a
+  single band could not reach the operating point (`09-redesign.md`).
+
+### Exact definition
+
+`>>` rounds toward minus infinity. Arithmetic version: 3.
+
+**State.** Six smoothers `Y[1..6]`, two short envelopes `S[j]` and two long
+envelopes `L[j]` (`j` = 0 for `lo`, 1 for `hi`), all 32-bit signed and
+stored scaled; two ratios `rat[j]`, 8-bit signed; a sample counter `n`,
+16-bit. All zero at start.
+
+**Smoother.** `smooth(i, k, v)`: `Y[i] = Y[i] - (Y[i] >> k) + v`, and the
+result is `Y[i] >> k`. `Y[i]` holds the smoother's value times `2^k`.
+
+**Per sample `x`** (16-bit signed):
+
+1. High-pass at 2.1 Hz, twice (shift 3):
+   `h = sat16(x - smooth(1, 3, x))`; `a = sat16(h - smooth(2, 3, h))`.
+2. Low-pass at 11 Hz, twice (shift 1):
+   `m = smooth(4, 1, smooth(3, 1, a))`.
+3. High-pass at 4.6 Hz, twice (shift 2):
+   `g = sat16(m - smooth(5, 2, m))`; `hi = sat16(g - smooth(6, 2, g))`.
+4. `lo = sat16(m - hi)`.
+5. Rectified values: `r[0] = abs(lo)`, `r[1] = abs(hi)`, with
+   `abs(-32768)` taken as 32767.
+6. Envelopes: `S[j] = S[j] - (S[j] >> s) + r[j]`;
+   `L[j] = L[j] - (L[j] >> l) + r[j]`.
+7. With `q = n mod 4` taken before `n` is increased: when `q` is 0 or 1,
+   the ratio of band `j = q` is refreshed:
+   `rat[j] = sat8(lev[j] - max(base[j], floor))`.
+8. `n` increases by one, stopping at `2^l + 3` and from there cycling
+   through the four values that keep `n mod 4` advancing. The front end is
+   ready when `n >= 2^l`.
+
+The decision stage runs on the samples where `q` is 3 (`02-decision.md`),
+so a decision always reads ratios that are 2 and 3 samples old.
+
+**Logarithm.** `log2q(v)` for `v >= 1`: with `m` the position of the highest
+set bit, `16*m` plus the four bits below it (zero where `v` has none).
+`log2q(0) = 0`.
+
+**Level and baseline.** `lev[j] = log2q(S[j]) - 16*s`;
+`base[j] = log2q(L[j]) - 16*l`. Both are 16-bit signed and computed when
+needed, not stored. `floor` is a constant, default -64 (1/16 of a count, the
+prototype's floor).
+
+**Ranges.** `|Y[i]| < 2^(16+k)`; `0 <= S[j] < 2^(15+s)`;
+`0 <= L[j] < 2^(15+l)`; all fit 32 bits for `s` up to 8 and `l` up to 12.
+`lev` lies in `-16*s .. 16*(15+s) - 1 - 16*s`, that is -112 .. 239 for
+`s = 7`. The reference checks every range on every update.
+
+**Constants chosen by the prototype's search:** `s = 7` (1.28 s),
+`l = 10` (10.24 s). The search with the compiled trigger may move them.
+
+### Memory, estimated
+
+| | bytes |
+|---|---:|
+| 6 smoothers × 4 | 24 |
+| 2 short envelopes × 4 | 8 |
+| 2 long envelopes × 4 | 8 |
+| 2 ratios | 2 |
+| sample counter | 2 |
+| **front end** | **44** |
+
+Version 2 measured 47. The shifts per sample are twelve 32-bit shifts for
+the smoothers (by 1, 2 or 3 bits, against 1 to 4 in version 2) and four for
+the envelopes (two by `s`, two by `l`; version 2 had four 32-bit and four
+16-bit). The logarithm now searches 32 bits for the short envelope too. The
+real figures come from `make check`.
+
+### Interface
+
+```c
+void    tp_front_init(void);
+void    tp_front_step(int16_t x);       /* once per sample */
+int8_t  tp_front_ratio(uint8_t band);   /* 0 lo, 1 hi; log2(S/L), 1/16 octave */
+int16_t tp_front_level(uint8_t band);   /* log2(S), 1/16 octave */
+uint8_t tp_front_ready(void);
+uint8_t tp_front_phase(void);           /* n mod 4 of the sample just taken */
+```
+
+### Open
+
+1. **The `top` band.** Left out above. If the leave-one-station-out rerun
+   under per-station thresholds gives it a weight in most folds, it comes
+   back as a third band, and the short envelopes return to 16 bits with the
+   cap to pay for it.
+2. **Floor.** -64 lets a steady input of one count read as a four-octave
+   rise over an empty baseline. The converter's own noise is several counts,
+   so the product never sees an empty baseline, but the all-zero and
+   one-count test inputs do. The reference's tests will say whether the
+   default should be 0 as in version 2.
