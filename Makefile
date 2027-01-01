@@ -40,7 +40,7 @@ HDRS  := firmware/tp_front.h firmware/tp_decide.h firmware/tp_arith.h firmware/t
 MSP_BUILD = $(MSP_CC) $(MSP_CFLAGS) -I$(B) -Ifirmware $(MSP_LDFLAGS)
 
 .PHONY: host check test clean
-host: $(B)/host/tp_replay_front $(B)/host/tp_replay
+host: $(B)/host/tp_replay_front $(B)/host/tp_replay $(B)/host/tp_triggers
 
 $(B)/tp_constants.h: $(CONSTANTS) python/src/tinypicker/export.py python/src/tinypicker/constants.py
 	@mkdir -p $(B)
@@ -53,6 +53,12 @@ $(B)/host/tp_replay_front: host/tp_replay_front.c $(FRONT) $(HDRS) $(B)/tp_const
 $(B)/host/tp_replay: host/tp_replay.c $(CORE) $(HDRS) $(B)/tp_constants.h
 	@mkdir -p $(B)/host
 	$(HOST_CC) $(HOST_CFLAGS) -I$(B) -Ifirmware -o $@ host/tp_replay.c $(CORE)
+
+# Built for speed, without the sanitizer: it runs over the whole store. Its
+# arithmetic is the code that tp_replay checks against the reference.
+$(B)/host/tp_triggers: host/tp_triggers.c $(CORE) $(HDRS) $(B)/tp_constants.h
+	@mkdir -p $(B)/host
+	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -I$(B) -Ifirmware -o $@ host/tp_triggers.c $(CORE)
 
 # Measurement skeleton (not the product firmware), linked for the simulator.
 $(B)/fw/skel_picker_sim.elf: firmware/skel_picker.c $(CORE) $(START) $(HDRS) $(B)/tp_constants.h

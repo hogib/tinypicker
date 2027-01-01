@@ -29,8 +29,14 @@ here is a **station onset**: one catalogued event as seen at one station.
   around the travel-time prediction). Onsets whose refinement fails are scored
   for detection against the prediction with a wider tolerance, and are left
   out of the pick-time statistics.
-- **Match.** A trigger matches an expected onset when it falls between
-  1 s before and 3 s after the reference P. One trigger matches at most one onset
+- **Match.** A trigger matches an expected onset when the time it dates the
+  onset at falls between 1 s before and 3 s after the reference P. For an
+  onset whose P could not be refined the window is 2 s before to 5 s after
+  the predicted P (set on 2027-01-01, when the scoring was written; the
+  predictions run a median 0.75 s early on the first file built).
+- **Which onsets are scored.** Those in a segment with no missing sample, at
+  least 115 s after the segment's start and 10 s before its end
+  (`python/src/tinypicker/score.py`). One trigger matches at most one onset
   and one onset at most one trigger.
 - **Chance matches.** Detections are also reported corrected for chance, with
   the catalogue shifted by ±127, ±263 and ±391 s, as in ayzek's STA/LTA
@@ -86,6 +92,11 @@ in this order: low-pass, divide, add noise, round and clip.
   noise added here is set from that figure and from how many conversions the
   firmware sums per output sample (`01-front-end.md`, *Sample rate*). The
   16-bit word is therefore an upper bound on resolution, not the resolution.
+  In numbers: a conversion carries about 1.09 of its own counts of noise and
+  distortion; a sample is ten conversions summed and shifted right by 3, so
+  the noise is 0.43 of a sample's unit if it is white and 1.36 if it does not
+  average at all. The evaluation uses 0.43 and repeats the headline at 1.36
+  (`python/src/tinypicker/segments.py`). The bench measurement replaces both.
 - **Gain in counts, not volts.** AFAD's instrument gains are not public, so
   the gain is defined relative to the digitiser's counts.
 - **What that hides.** A count is not the same voltage everywhere. On Kandilli
