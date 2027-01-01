@@ -110,11 +110,11 @@ def detections(record: Path) -> list[tuple[float, float, float]]:
     return out
 
 
-def run(detector: StaLta | FilterPicker, station: str, samples: list[np.ndarray], workdir: Path | None = None) -> list[list[Trigger]]:
-    """Triggers of each segment (16-bit samples) from one ayzek baseline."""
-    with tempfile.TemporaryDirectory(dir=workdir) as tmp:
-        mseed, record = Path(tmp) / f"{station}.mseed", Path(tmp) / "run.rec"
-        starts = write_miniseed(mseed, station, samples)
+def run_file(detector: StaLta | FilterPicker, station: str, mseed: Path, starts: list[float], lengths: list[int]) -> list[list[Trigger]]:
+    """Triggers of each segment from one ayzek baseline, on a miniSEED file
+    written by `write_miniseed` (segment start times and lengths in samples)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        record = Path(tmp) / "run.rec"
         # The station is not in ayzek's own list: give it coordinates of its own.
         stations = Path(tmp) / "stations.csv"
         stations.write_text(f"code,lat,lon\n{station},0,0\n")
@@ -128,10 +128,18 @@ def run(detector: StaLta | FilterPicker, station: str, samples: list[np.ndarray]
         if "processor behind" in done.stdout:
             raise RuntimeError(f"ayzek did not consume the data: {done.stdout[-300:]}")
         found = detections(record)
-    ends = [t0 + len(x) / FS for t0, x in zip(starts, samples)]
-    out: list[list[Trigger]] = [[] for _ in samples]
+    ends = [t0 + n / FS for t0, n in zip(starts, lengths)]
+    out: list[list[Trigger]] = [[] for _ in lengths]
     for onset, declared, _ in found:
         k = int(np.searchsorted(starts, declared, side="right")) - 1
-        if 0 <= k < len(samples) and declared <= ends[k] + 1.0:
+        if 0 <= k < len(lengths) and declared <= ends[k] + 1.0:
             out[k].append(Trigger(onset=onset - starts[k], declared=declared - starts[k]))
     return out
+
+
+def run(detector: StaLta | FilterPicker, station: str, samples: list[np.ndarray], workdir: Path | None = None) -> list[list[Trigger]]:
+    """Triggers of each segment (16-bit samples) from one ayzek baseline."""
+    with tempfile.TemporaryDirectory(dir=workdir) as tmp:
+        mseed = Path(tmp) / f"{station}.mseed"
+        starts = write_miniseed(mseed, station, samples)
+        return run_file(detector, station, mseed, starts, [len(x) for x in samples])
