@@ -246,9 +246,11 @@ per-station thresholds (`05-evaluation.md`, *Second attempt*).
 
 - **Per-site threshold.** `T_on` is the only constant that differs between
   devices. It is the lowest value at which the site's own record gives at
-  most 2 unmatched triggers per hour. How a device gets it (a build per
-  site, or a byte in information memory that the host writes) belongs to
-  `03-firmware.md` and is open.
+  most 2 unmatched triggers per hour. It is **one byte in the chip's
+  information memory** (256 bytes of flash apart from the 2 KB), read at
+  start-up; the host can rewrite it without a programmer. Decided by the
+  user on 2027-01-01. The byte's address, its value when never written, and
+  how the host writes it belong to `03-firmware.md` and `06-seedlink.md`.
 - **Hold, not accumulated excess.** The search chose the hold rule under
   per-station thresholds. The accumulated excess is left out of the
   definition; see *Open*.
@@ -338,12 +340,11 @@ decision, the stored features are exact.
 
 ### Open
 
-1. **How a device gets its `T_on`.** See above.
-2. **Accumulated excess.** Every fold of the leave-one-station-out check
+1. **Accumulated excess.** Every fold of the leave-one-station-out check
    under the pooled threshold chose it; the search under per-station
    thresholds chose the hold. If the rerun's folds choose it again, it is
    added as a second duration rule (one 16-bit accumulator in place of
    `run`).
-3. **The 0.5-per-hour alarm setting.** With a per-site threshold it needs
+2. **The 0.5-per-hour alarm setting.** With a per-site threshold it needs
    no constants of its own, only a second `T_on` per site. Whether the other
    constants should differ for it is not tested.

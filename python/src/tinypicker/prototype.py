@@ -441,6 +441,29 @@ def cmd_search(args, data: Data) -> int:
     return 0
 
 
+def cmd_accum(args, data: Data) -> int:
+    """The accumulated-excess rule around the best hold setting: every level,
+    for two short and two long envelopes. The descent scored it at one level
+    only, having already settled on the hold."""
+    folder = out_dir(args)
+    base = json.loads((folder / f"best-prototype-{args.start}.json").read_text())
+    log = tune.Log(folder / "search.jsonl")
+    rows = []
+    for s in (6, 7):
+        for lo in (9, 10):
+            for level in SPACE["level"]:
+                r = evaluate(data, log, {**base["params"], "mode": "accum", "s": s, "l": lo, "level": level}, args.target)
+                rows.append(r)
+                print(f"s {s} l {lo} level {level}: station-average recall {r['macro']:.4f}, pooled {r['pooled']:.4f}, pick {r['pick_abs']:.2f} s, delay {r.get('delay_median', 9.0):.2f} s, "
+                      f"admissible {admissible(r)}", flush=True)  # fmt: skip
+            data.drop_levels({base["params"]["s"], base["params"]["l"]})
+    ok = [r for r in rows if admissible(r)]
+    top = max(ok, key=lambda r: r["macro"]) if ok else None
+    (folder / "accum.json").write_text(json.dumps(dict(hold=base, best_accum=top, rows=rows), indent=1))
+    print(f"hold: {base['macro']:.4f}; best admissible accumulated excess: " + (f"{top['macro']:.4f} with {top['params']}" if top else "none"), flush=True)
+    return 0
+
+
 def cmd_loso(args, data: Data) -> int:
     start = json.loads(Path(args.start_from).read_text())["params"]
     stations = sorted({s for s, _, _ in data.events})
@@ -459,7 +482,7 @@ def cmd_loso(args, data: Data) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Floating-point prototype of the redesign, search part only.")
-    ap.add_argument("cmd", choices=["stalta", "search", "loso", "compare"])
+    ap.add_argument("cmd", choices=["stalta", "search", "loso", "compare", "accum"])
     ap.add_argument("--gain", type=int, default=2, choices=segments.GAINS)
     ap.add_argument("--target", type=float, default=2.0, help="unmatched triggers per hour on whole days")
     ap.add_argument("--start", default="sum", choices=sorted(STARTS))
@@ -469,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     data = Data(args.gain)
     print(f"search part, gain {args.gain}: {len(data.events)} event segments, {len(data.days)} whole days ({data.day_hours:.0f} h); "
           f"target {args.target:g} unmatched triggers per hour on each station", flush=True)  # fmt: skip
-    rc = dict(stalta=cmd_stalta, search=cmd_search, loso=cmd_loso, compare=cmd_compare)[args.cmd](args, data)
+    rc = dict(stalta=cmd_stalta, search=cmd_search, loso=cmd_loso, compare=cmd_compare, accum=cmd_accum)[args.cmd](args, data)
     with (out_dir(args) / "provenance.jsonl").open("a") as f:
         f.write(json.dumps(dict(when=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), argv=sys.argv, commit=store.git_commit(),
                                 gain=args.gain, target=args.target, whole_days=len(data.days))) + "\n")  # fmt: skip
