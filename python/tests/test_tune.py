@@ -38,6 +38,6 @@ def test_starts_and_space_give_valid_constants():
                 tune.constants_from({**p, key: v}, 10)  # every single change is a valid constants set
 
 
-def test_z_range_covers_the_score():
+def test_z_range_keeps_the_release_threshold_positive():
     p = dict(tune.STARTS["rule"], w0=-4, w4=4, w5=2, w6=1, clip=32)
-    assert tune.z_range(p) == (-4 * 32 - 1, 7 * 32 + 1)
+    assert tune.z_range(p) == (p["delta"], 7 * 32 + 1)  # t_off stays at 1 or more: the trigger must be able to release

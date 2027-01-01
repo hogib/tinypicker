@@ -38,8 +38,8 @@ from . import engine, segments, splits, store
 from .baselines import FilterPicker, StaLta
 from .constants import WEIGHTS, Constants
 
-STALTA_GRID = dict(band=((1.0, 10.0), (2.0, 10.0), (2.0, 20.0)), sta=(0.5, 1.0), lta=(10.0, 30.0, 60.0))
-FP_WINDOWS = ((3.0, 5.0, 0.2), (6.0, 10.0, 0.4), (1.5, 2.5, 0.1))  # Lomax's, Earthworm's doubled, halved
+STALTA_GRID = dict(band=((1.0, 10.0), (2.0, 10.0), (2.0, 20.0), (3.0, 10.0)), sta=(0.5, 1.0, 2.0), lta=(5.0, 10.0, 20.0, 30.0, 60.0))
+FP_WINDOWS = ((3.0, 5.0, 0.2), (6.0, 10.0, 0.4), (1.5, 2.5, 0.1), (6.0, 10.0, 0.2), (6.0, 10.0, 0.8), (12.0, 20.0, 0.4), (12.0, 20.0, 0.8))  # Lomax's, doubled, halved; then around the best of those
 FP_SECOND = ("tied", 5.0, 10.0)  # threshold2 equal to threshold1, or fixed
 
 # The trigger's searched constants and their allowed values (docs/01, docs/02).
@@ -168,8 +168,13 @@ def key_of(p: dict) -> str:
 
 
 def z_range(p: dict) -> tuple[int, int]:
+    """The range `t_on` is searched in: (a value never accepted, a value that
+    always passes). The lower end keeps `t_off` at 1 or more. With `t_off` at
+    or below zero the trigger never releases in quiet (z rests at 0), stays in
+    the event state, and its false-alarm rate falls as the threshold falls:
+    the bisection would then settle on a trigger that is latched on."""
     w = [p[f"w{i}"] for i in range(7)]
-    return sum(min(0, v) for v in w) * p["clip"] - 1, sum(max(0, v) for v in w) * p["clip"] + 1
+    return p["delta"], max(sum(max(0, v) for v in w) * p["clip"] + 1, p["delta"] + 1)
 
 
 def evaluate(ds: engine.Dataset, log: Log, p: dict, target: float) -> dict:
