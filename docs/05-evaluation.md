@@ -389,6 +389,34 @@ baselines. By the user's decision:
 - Pooled recall on all expected onsets still decides, now with per-station
   thresholds; the station average is still reported.
 
+**How the second attempt is scored** (written 2027-01-02, before validation
+was read again):
+
+- `tinypicker.compiled` searched the trigger's constants on the search part
+  with the compiled trigger. `tinypicker.tune2` tunes the structural settings
+  of ayzek's STA/LTA and FilterPicker there under the same rule (one
+  threshold per station at 2 unmatched triggers per hour, settings compared
+  by recall averaged over stations), through the ayzek release binary.
+- `tinypicker.verdict --part validation --allow-validation` is the look. It
+  takes those settings, sets every detector's thresholds on the validation
+  stations' whole days at each rate of the curve, scores the validation event
+  segments, picks the better baseline at 2 per hour by pooled recall, and
+  applies the rule above. It runs once; it refuses when its result exists.
+  `--part search` runs the same code on the search part as a rehearsal.
+- **STA/LTA reset.** ayzek's STA/LTA resets a trigger below a second ratio,
+  1.5 in the first attempt. A per-station threshold can be wanted below
+  that, so the threshold is searched down to 1.05 and the reset is the lower
+  of 1.5 and halfway between 1 and the threshold.
+- **Latched thresholds and the baselines.** The refusal of a threshold that
+  is exceeded for more than a quarter of the time is applied to tinypicker,
+  whose tool reports the time spent in an event. The ayzek binary does not
+  report it, so for the baselines every rate tried during the search for a
+  threshold is recorded instead, and a rate that fails to fall as the
+  threshold rises would show there.
+- **Validation whole days.** Ten per station (`tinypicker.wholedays --part
+  validation --days 10`), as on the search part; a station with fewer
+  complete days uses what it has.
+
 ## Freeze and test
 
 1. The method, the gain, the operating points of all three detectors and the
