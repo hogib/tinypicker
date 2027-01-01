@@ -283,6 +283,7 @@ stopping at 255; `age`, 16-bit, stopping at 511; `z`, 16-bit.
    `z = w_lo*c[0] + w_hi*c[1] + w_pair*min(c[0], c[1])`.
 4. Counters. `since` increases by one. `age` increases by one; in state 0
    it stops at 125, otherwise at 511.
+   A clipped sample's frame ends here.
 5. In state 0:
    - if `z < T_on - P`, `age` is set to 0;
    - when the front end is ready and `since >= F`: if `z >= T_on`, `run`

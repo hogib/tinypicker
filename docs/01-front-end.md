@@ -289,7 +289,8 @@ attempt*; `09-redesign.md`).
 | bands | four, differences of four smoothers | two, `lo` (2.1–4.6 Hz) and `hi` (4.6–11 Hz), from six smoothers in a chain |
 | below 2 Hz and above 11 Hz | two of the four bands | removed before the bands, by two stages each |
 | level step | 1/8 octave | 1/16 octave |
-| short envelope | 16-bit, rectified value capped | 32-bit, no cap |
+| resolution inside the filters | whole counts | 1/64 of a count (six fraction bits) |
+| short envelope | 16-bit, rectified value capped at 511 to 4,095 counts | 32-bit, capped at 4,096 to 65,536 counts |
 | long envelope during an event | held or slowed | runs freely; the front end takes no flag from the decision |
 | ratios refreshed | one band per sample in turn | band `lo` and band `hi` on two of every four samples |
 
@@ -303,10 +304,19 @@ attempt*; `09-redesign.md`).
   (`02-decision.md`).
 - **1/16 octave.** The prototype was measured with it. With 1/8 octave a
   single band could not reach the operating point (`09-redesign.md`).
+- **Six fraction bits.** Measured on one whole day per search station at
+  gain 2 (2027-01-02): the bands' median levels lie between 0.15 counts
+  (`hi` at KAND) and 15 counts (`lo` at BAND), and are at or under one count
+  at five of the eight stations. A chain that passes whole counts from stage
+  to stage would bury those in its own rounding. The sample is therefore
+  shifted left by 6 on entry, and everything after it is in units of 1/64 of
+  a count. The states are 32-bit already, so this costs no RAM; it makes
+  every intermediate value 32-bit, which costs cycles.
 
 ### Exact definition
 
-`>>` rounds toward minus infinity. Arithmetic version: 3.
+`>>` rounds toward minus infinity. Arithmetic version: 3. `FRAC` is 6: values
+inside the front end are in units of 1/64 of a count.
 
 **State.** Six smoothers `Y[1..6]`, two short envelopes `S[j]` and two long
 envelopes `L[j]` (`j` = 0 for `lo`, 1 for `hi`), all 32-bit signed and
@@ -316,17 +326,17 @@ stored scaled; two ratios `rat[j]`, 8-bit signed; a sample counter `n`,
 **Smoother.** `smooth(i, k, v)`: `Y[i] = Y[i] - (Y[i] >> k) + v`, and the
 result is `Y[i] >> k`. `Y[i]` holds the smoother's value times `2^k`.
 
-**Per sample `x`** (16-bit signed):
+**Per sample `x`** (16-bit signed), with `u = x << FRAC`:
 
 1. High-pass at 2.1 Hz, twice (shift 3):
-   `h = sat16(x - smooth(1, 3, x))`; `a = sat16(h - smooth(2, 3, h))`.
+   `h = u - smooth(1, 3, u)`; `a = h - smooth(2, 3, h)`.
 2. Low-pass at 11 Hz, twice (shift 1):
    `m = smooth(4, 1, smooth(3, 1, a))`.
 3. High-pass at 4.6 Hz, twice (shift 2):
-   `g = sat16(m - smooth(5, 2, m))`; `hi = sat16(g - smooth(6, 2, g))`.
-4. `lo = sat16(m - hi)`.
-5. Rectified values: `r[0] = abs(lo)`, `r[1] = abs(hi)`, with
-   `abs(-32768)` taken as 32767.
+   `g = m - smooth(5, 2, m)`; `hi = g - smooth(6, 2, g)`.
+4. `lo = m - hi`.
+5. Rectified values: `r[0] = min(abs(lo), cap)`, `r[1] = min(abs(hi), cap)`,
+   with `cap = 2^(30-l) - 1`.
 6. Envelopes: `S[j] = S[j] - (S[j] >> s) + r[j]`;
    `L[j] = L[j] - (L[j] >> l) + r[j]`.
 7. When the phase `q` is 0 or 1, the ratio of band `j = q` is refreshed:
@@ -342,15 +352,23 @@ so a decision always reads ratios that are 2 and 3 samples old.
 set bit, `16*m` plus the four bits below it (zero where `v` has none).
 `log2q(0) = 0`.
 
-**Level and baseline.** `lev[j] = log2q(S[j]) - 16*s`;
-`base[j] = log2q(L[j]) - 16*l`. Both are 16-bit signed and computed when
-needed, not stored. `floor` is a constant, default -64 (1/16 of a count, the
-prototype's floor).
+**Level and baseline.** `lev[j] = log2q(S[j]) - 16*(s + FRAC)`;
+`base[j] = log2q(L[j]) - 16*(l + FRAC)`. Level 0 is one count. Both are
+16-bit signed and computed when needed, not stored. `floor` is a constant,
+default -64 (1/16 of a count, the prototype's floor; four units).
 
-**Ranges.** `|Y[i]| < 2^(16+k)`; `0 <= S[j] < 2^(15+s)`;
-`0 <= L[j] < 2^(15+l)`; all fit 32 bits for `s` up to 8 and `l` up to 12.
-`lev` lies in `-16*s .. 16*(15+s) - 1 - 16*s`, that is -112 .. 239 for
-`s = 7`. The reference checks every range on every update.
+**Ranges.** No value saturates except at the cap. A high-pass stage can at
+most double its input, so with `|u| < 2^21`: `|h| < 2^22`, `|a|` and
+`|m| < 2^23`, `|g| < 2^24`, `|hi| < 2^25`, `|lo| < 2^26`; each `|Y[i]|` is
+below its input's bound times `2^k`, at most `2^26`. `0 <= S[j] <
+2^(30-l+s)` and `0 <= L[j] < 2^30`, for `s` from 4 to 8 and `l` from 8 to
+12. `lev` lies in `-16*(s+6) .. 16*(24-l) - 1`. The reference checks every
+bound on every update.
+
+**Cap.** The rectified value is capped so that the long envelope fits 32
+bits: 16,384 counts for `l = 10`, 4,096 for `l = 12`. Version 2's cap was
+511 to 4,095 counts. A band above the cap reads as the cap in both
+envelopes.
 
 **Constants chosen by the prototype's search:** `s = 7` (1.28 s),
 `l = 10` (10.24 s). The search with the compiled trigger may move them.
@@ -378,7 +396,7 @@ real figures come from `make check`.
 void    tp_front_init(void);
 void    tp_front_step(int16_t x);       /* once per sample */
 int8_t  tp_front_ratio(uint8_t band);   /* 0 lo, 1 hi; log2(S/L), 1/16 octave */
-int16_t tp_front_level(uint8_t band);   /* log2(S), 1/16 octave */
+int16_t tp_front_level(uint8_t band);   /* log2(S), 1/16 octave; 0 is one count */
 uint8_t tp_front_ready(void);
 uint8_t tp_front_phase(void);           /* q of the sample just taken */
 ```
@@ -389,8 +407,7 @@ uint8_t tp_front_phase(void);           /* q of the sample just taken */
    under per-station thresholds gives it a weight in most folds, it comes
    back as a third band, and the short envelopes return to 16 bits with the
    cap to pay for it.
-2. **Floor.** -64 lets a steady input of one count read as a four-octave
-   rise over an empty baseline. The converter's own noise is several counts,
-   so the product never sees an empty baseline, but the all-zero and
-   one-count test inputs do. The reference's tests will say whether the
-   default should be 0 as in version 2.
+2. **Floor.** Settled by the reference's tests (2027-01-02): with the six
+   fraction bits, all-zero, constant, alternating and rare one-count inputs
+   never trigger at the default of -64, and steady noise from one count to
+   full scale does not either. The floor stays at -64.
