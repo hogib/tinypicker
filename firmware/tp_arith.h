@@ -35,8 +35,8 @@ static inline int16_t tp_abs16_sat(int16_t v) {
     return (int16_t)(v < 0 ? -v : v);
 }
 
-/* Base-2 logarithm in 1/8 octave steps, for 0 <= v < 2^31: 8 * m plus the
- * three bits below the highest set bit, m being that bit's position. 0 for 0. */
-uint8_t tp_log2q(uint32_t v);
+/* Base-2 logarithm in 1/16 octave steps, for 0 <= v < 2^31: 16 * m plus the
+ * four bits below the highest set bit, m being that bit's position. 0 for 0. */
+uint16_t tp_log2q16(uint32_t v);
 
 #endif

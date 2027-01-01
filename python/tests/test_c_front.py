@@ -1,8 +1,8 @@
 """Level 1 of docs/04: the C front end on the desktop against the reference.
 
 For each constants set the desktop replay tool is built with a generated
-header and fed the same samples as the Python front end. Every ratio, level
-and ready flag of every sample must be identical.
+header and fed the same samples as the Python front end. Every ratio, level,
+ready flag and phase of every sample must be identical.
 """
 
 import random
@@ -13,11 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from tinypicker.constants import Constants
+from tinypicker.constants import BANDS, Constants
 from tinypicker.front import FrontEnd
 from tinypicker.picker import Generator
 
 REPO = Path(__file__).resolve().parents[2]
+REC = f"<{BANDS}b{BANDS}hBB"  # ratios, levels, ready, phase
 
 pytestmark = pytest.mark.skipif(shutil.which("cc") is None or shutil.which("make") is None, reason="needs cc and make")
 
@@ -36,21 +37,19 @@ def samples():
     seq += [32766, -32767] * 400  # alternation just inside the clip
     seq += [32767] * 200 + [-32768] * 200  # full-scale steps
     seq += [5] * 600  # constant: every band decays to nothing
+    seq += [32767, 32767, -32768, -32768] * 300 + [32767] * 3 + [-32768] * 3  # the largest swings the high-pass stages can see
     seq += [i // 7 - 300 for i in range(4200)]  # slow ramp through the smoothers' dead band
     seq += noise(2000, 0, seed=3)  # full-scale noise
     seq += noise(1500, 14, seed=4)  # one or two counts
     return seq
 
 
-HOLD = (3300, 3900)  # the hold flag is set over the burst and a little after
-
-
 def reference(c: Constants, seq) -> bytes:
     f = FrontEnd(c)
     out = bytearray()
-    for i, x in enumerate(seq):
-        f.step(x, HOLD[0] <= i < HOLD[1])
-        out += struct.pack(f"{2 * f.nb}bB", *f.rat, *(f.level(j) for j in range(f.nb)), int(f.ready()))
+    for x in seq:
+        f.step(x)
+        out += struct.pack(REC, *f.rat, *(f.level(j) for j in range(BANDS)), int(f.ready()), f.phase)
     return bytes(out)
 
 
@@ -66,7 +65,7 @@ def c_front(c: Constants, seq, tmp_path: Path) -> bytes:
     assert c.sha256() in header  # the tool was built from these constants
     raw = struct.pack(f"<{len(seq)}h", *seq)
     done = subprocess.run(
-        [str(build / "host" / "tp_replay_front"), str(HOLD[0]), str(HOLD[1])],
+        [str(build / "host" / "tp_replay_front")],
         input=raw, check=True, capture_output=True, timeout=120,
     )
     assert done.stderr == b""  # nothing from the undefined-behaviour sanitizer
@@ -78,22 +77,20 @@ def compare(c: Constants, tmp_path: Path) -> None:
     want, got = reference(c, seq), c_front(c, seq, tmp_path)
     assert len(got) == len(want)
     if got != want:
-        rec = 2 * c.bands + 1
+        rec = struct.calcsize(REC)
         i = next(k for k in range(len(want)) if got[k] != want[k]) // rec
-        w = struct.unpack(f"{2 * c.bands}bB", want[i * rec : (i + 1) * rec])
-        g = struct.unpack(f"{2 * c.bands}bB", got[i * rec : (i + 1) * rec])
+        w = struct.unpack(REC, want[i * rec : (i + 1) * rec])
+        g = struct.unpack(REC, got[i * rec : (i + 1) * rec])
         pytest.fail(f"first difference at sample {i} (x = {seq[i]}): reference {w}, C {g}")
 
 
 CASES = {
     "defaults": Constants(),
-    "slow": Constants(hold_mode="slow"),
     "shortest": Constants(s=4, l=8),
-    "longest": Constants(s=7, l=12, hold_mode="slow"),
-    "floor-low": Constants(floor=-96, l=9),
+    "longest": Constants(s=8, l=12),  # the rectified value is capped at 4,096 counts
+    "floor-low": Constants(floor=-240, l=9),
     "floor-high": Constants(floor=40, l=9),
-    "capped": Constants(s=7, l=10),  # the rectified value saturates at 511 counts
-    "slow-mid": Constants(hold_mode="slow", s=6, l=10),
+    "mid": Constants(s=6, l=10),
 }
 
 
@@ -105,16 +102,8 @@ def test_c_front_matches_reference(name, tmp_path):
 def test_c_front_matches_reference_for_random_constants(tmp_path):
     rng = random.Random(20270101)
     for k in range(6):
-        bands = 4
-        c = Constants(
-            bands=bands,
-            s=rng.randint(4, 7),
-            l=rng.randint(8, 12),
-            hold_mode=rng.choice(("hold", "slow")),
-            floor=rng.randint(-96, 119),
-            weights=(0,) * (2 * bands - 1),
-            strong_level=(None,) * bands,
-        )
+        l = rng.randint(8, 12)
+        c = Constants(s=rng.randint(4, 8), l=l, floor=rng.randint(-16 * (l + 6), 127))
         sub = tmp_path / str(k)
         sub.mkdir()
         compare(c, sub)

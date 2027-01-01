@@ -24,7 +24,7 @@ static inline void tp_check_add(uint16_t v) {
 static inline void tp_check_sample(int16_t x) {
     uint8_t j;
     for (j = 0; j < TP_NB; j++) tp_check_add((uint16_t)(int16_t)tp_front_ratio(j));
-    for (j = 0; j < TP_NB; j++) tp_check_add((uint16_t)(int16_t)tp_front_level(j));
+    for (j = 0; j < TP_NB; j++) tp_check_add((uint16_t)tp_front_level(j));
     tp_check_add((uint16_t)tp_decide_score());
     tp_check_add((uint16_t)tp_decide_state());
     tp_check_add(tp_decide_age());

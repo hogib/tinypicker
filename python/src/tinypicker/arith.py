@@ -51,23 +51,8 @@ def shr(v: int, k: int) -> int:
     return v >> k
 
 
-def log2q(v: int) -> int:
-    """Base-2 logarithm in 1/8 octave steps, for 0 <= v < 2**31.
-
-    For v >= 1: 8 * m plus the three bits below the highest set bit, m being
-    that bit's position; bits that v does not have count as zero. log2q(0) is 0.
-    """
-    fits(v, 0, I32_MAX, "log2q argument")
-    if v == 0:
-        return 0
-    m = v.bit_length() - 1
-    frac = (v >> (m - 3)) & 7 if m >= 3 else (v << (3 - m)) & 7
-    return 8 * m + frac
-
-
 def log2q16(v: int) -> int:
-    """Base-2 logarithm in 1/16 octave steps, for 0 <= v < 2**31 (arithmetic
-    version 3).
+    """Base-2 logarithm in 1/16 octave steps, for 0 <= v < 2**31.
 
     For v >= 1: 16 * m plus the four bits below the highest set bit, m being
     that bit's position; bits that v does not have count as zero. log2q16(0) is 0.

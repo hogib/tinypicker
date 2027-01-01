@@ -1,10 +1,11 @@
 # 01 · Front end
 
-Status: 2027-01-01. Implemented in Python (`python/src/tinypicker/front.py`)
-and C (`firmware/tp_front.c`), which agree on the desktop and in the
-simulated chip. Sizes and cycle counts are measured. No constant is tuned and
-no waveform has been processed; the sections before *Exact definition*
-describe the design as first drafted, with later changes noted in place.
+Status: 2027-01-02. **The code implements arithmetic version 3**, defined in
+the section *Version 3* at the end: Python reference
+(`python/src/tinypicker/front.py`) and C (`firmware/tp_front.c`), which agree
+on the desktop and in the simulated chip. Everything before that section
+describes version 2, the design of the first attempt (`08-results.md`), and
+is kept as the record of it; its code is at the local tag `v2-attempt1`.
 
 The front end turns the vertical samples into a few numbers per band that the
 decision stage (`02-decision.md`) reads. It is integer from the start, uses no
@@ -273,11 +274,9 @@ Fixed by the user on 2027-01-01:
    bandsnet's rule used is covered by trying `l = 8` (2.5 s) for the long
    envelope.
 
-## Version 3 (draft, not implemented)
+## Version 3
 
-Status: 2027-01-01, draft for review. The code still implements version 2
-above. This section replaces *Exact definition* once it is accepted and the
-reference and the C follow it. It is the integer form of the floating-point
+Status: 2027-01-02, implemented. It is the integer form of the floating-point
 prototype (`python/src/tinypicker/prototype.py`) with the constants its
 search chose under per-station thresholds (`05-evaluation.md`, *Second
 attempt*; `09-redesign.md`).
@@ -373,7 +372,7 @@ envelopes.
 **Constants chosen by the prototype's search:** `s = 7` (1.28 s),
 `l = 10` (10.24 s). The search with the compiled trigger may move them.
 
-### Memory, estimated
+### Memory and cost, measured
 
 | | bytes |
 |---|---:|
@@ -384,11 +383,12 @@ envelopes.
 | sample counter, phase | 3 |
 | **front end** | **45** |
 
-Version 2 measured 47. The shifts per sample are twelve 32-bit shifts for
-the smoothers (by 1, 2 or 3 bits, against 1 to 4 in version 2) and four for
-the envelopes (two by `s`, two by `l`; version 2 had four 32-bit and four
-16-bit). The logarithm now searches 32 bits for the short envelope too. The
-real figures come from `make check`.
+Version 2 had 47. `make check` on 2027-01-02, front end and decision
+together with the default constants: 1,346 bytes of code (limit 1,400), 54
+static bytes with the skeleton's one (limit 60), 40 of stack (limit 42),
+2,540 clock cycles per sample (limit 5,000; version 2 took 3,743). The six
+fraction bits did not cost cycles after all: there are two bands of
+envelopes instead of four, and the decision runs on one sample in four.
 
 ### Interface
 
@@ -401,12 +401,11 @@ uint8_t tp_front_ready(void);
 uint8_t tp_front_phase(void);           /* q of the sample just taken */
 ```
 
-### Open
+### Settled
 
-1. **The `top` band.** Left out above. If the leave-one-station-out rerun
-   under per-station thresholds gives it a weight in most folds, it comes
-   back as a third band, and the short envelopes return to 16 bits with the
-   cap to pay for it.
+1. **The `top` band.** Settled (2027-01-02): left out. Any weight on it cost
+   about 3 points of station-average recall in the prototype's search, and
+   all eight leave-one-station-out folds chose zero.
 2. **Floor.** Settled by the reference's tests (2027-01-02): with the six
    fraction bits, all-zero, constant, alternating and rare one-count inputs
    never trigger at the default of -64, and steady noise from one count to

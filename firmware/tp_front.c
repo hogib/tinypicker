@@ -6,92 +6,95 @@
 #include "tp_front.h"
 
 #include "tp_arith.h"
-#include "tp_constants.h" /* generated: TP_NB, TP_S, TP_L, TP_HOLD_SLOW, TP_FLOOR */
+#include "tp_constants.h" /* generated: TP_NB, TP_FRAC, TP_S, TP_L, TP_FLOOR */
 
-_Static_assert(TP_NB == 4, "four bands");
-_Static_assert(TP_S >= 4 && TP_S <= 7, "short-envelope shift");
+_Static_assert(TP_NB == 2, "two bands");
+_Static_assert(TP_FRAC == 6, "six fraction bits: the ranges in docs/01 assume it");
+_Static_assert(TP_S >= 4 && TP_S <= 8, "short-envelope shift");
 _Static_assert(TP_L >= 8 && TP_L <= 12, "long-envelope shift");
 
 #define TP_READY_AT ((uint16_t)1 << TP_L)
-#define TP_CAP      ((int16_t)(((uint16_t)1 << (16 - TP_S)) - 1)) /* largest rectified value */
+#define TP_CAP      ((int32_t)(((uint32_t)1 << (30 - TP_L)) - 1)) /* largest rectified value, in units */
 
-static int32_t  Y[TP_NB]; /* smoothers, value times 2^(band + 1) */
-static uint16_t S[TP_NB]; /* short envelopes, value times 2^TP_S */
-static int32_t  L[TP_NB]; /* long envelopes, value times 2^TP_L */
+static int32_t  Y[6];      /* smoothers, value times 2^shift */
+static int32_t  S[TP_NB];  /* short envelopes, value times 2^TP_S */
+static int32_t  L[TP_NB];  /* long envelopes, value times 2^TP_L */
 static int8_t   rat[TP_NB];
 static uint16_t n; /* samples seen, stops at TP_READY_AT */
-static uint8_t  r; /* band whose ratio is refreshed next */
+static uint8_t  q; /* phase of the next sample */
 
-uint8_t tp_log2q(uint32_t v) {
+uint16_t tp_log2q16(uint32_t v) {
     uint8_t m = 31;
     if (v == 0) return 0;
     while ((v & (uint32_t)0x80000000) == 0) { /* bring the highest set bit to bit 31 */
         v <<= 1;
         m--;
     }
-    return (uint8_t)((uint8_t)(m << 3) + (uint8_t)((v >> 28) & 7));
+    return (uint16_t)((uint16_t)((uint16_t)m << 4) + (uint16_t)((v >> 27) & 15));
 }
 
 void tp_front_init(void) {
     uint8_t j;
+    for (j = 0; j < 6; j++) Y[j] = 0;
     for (j = 0; j < TP_NB; j++) {
-        Y[j] = 0;
         S[j] = 0;
         L[j] = 0;
         rat[j] = 0;
     }
     n = 0;
-    r = 0;
+    q = 0;
 }
 
-int8_t tp_front_level(uint8_t band) {
-    return (int8_t)((int16_t)tp_log2q((uint32_t)S[band]) - (int16_t)(8 * TP_S));
+int16_t tp_front_level(uint8_t band) {
+    return (int16_t)((int16_t)tp_log2q16((uint32_t)S[band]) - (int16_t)(16 * (TP_S + TP_FRAC)));
 }
 
 int8_t tp_front_ratio(uint8_t band) { return rat[band]; }
 
 uint8_t tp_front_ready(void) { return (uint8_t)(n == TP_READY_AT); }
 
-/* Steps 1 to 4 for band j; returns the smoother's value, which is the next
- * band's upper edge. Kept out of line: inlined into the loop it needs 6 more
- * bytes of stack (docs/03-firmware.md, "Memory budget"). */
-static __attribute__((noinline)) int16_t band_step(uint8_t j, int16_t prev, int16_t x, uint8_t hold) {
-    int16_t y, a;
-    /* 1. smoother */
-    Y[j] = Y[j] - (Y[j] >> (j + 1)) + (int32_t)x;
-    y = (int16_t)(Y[j] >> (j + 1));
-    /* 2. band, rectified and capped */
-    a = tp_abs16_sat(tp_sat16((int32_t)prev - (int32_t)y));
-    if (a > TP_CAP) a = TP_CAP;
-    /* 3. short envelope: stays below 2^16 because a is capped */
-    S[j] = (uint16_t)(S[j] - (uint16_t)(S[j] >> TP_S) + (uint16_t)a);
-    /* 4. long envelope */
-    if (!hold) {
-        L[j] = L[j] - (L[j] >> TP_L) + (int32_t)a;
-    }
-#if TP_HOLD_SLOW
-    else {
-        L[j] = L[j] - (L[j] >> (TP_L + 2)) + (int32_t)(a >> 2);
-    }
-#endif
-    return y;
+uint8_t tp_front_phase(void) { return (uint8_t)((uint8_t)(q + 3) & 3); }
+
+/* One smoother: Y holds its value times 2^k. Kept out of line for size. */
+static __attribute__((noinline)) int32_t smooth(uint8_t i, uint8_t k, int32_t v) {
+    Y[i] = Y[i] - (Y[i] >> k) + v;
+    return Y[i] >> k;
 }
 
-void tp_front_step(int16_t x, uint8_t hold) {
-    int16_t prev = x;
-    uint8_t j;
+/* Steps 5 and 6 for band j. */
+static __attribute__((noinline)) void envelopes(uint8_t j, int32_t b) {
+    if (b < 0) b = -b;
+    if (b > TP_CAP) b = TP_CAP;
+    S[j] = S[j] - (S[j] >> TP_S) + b;
+    L[j] = L[j] - (L[j] >> TP_L) + b;
+}
 
-    for (j = 0; j < TP_NB; j++) prev = band_step(j, prev, x, hold);
+void tp_front_step(int16_t x) {
+    /* x << TP_FRAC, written on the unsigned value: a left shift of a negative
+     * number is undefined in C. |u| < 2^21. */
+    int32_t u = (int32_t)((uint32_t)(int32_t)x << TP_FRAC);
+    int32_t m, hi;
 
-    /* 5. one ratio refreshed */
-    j = r;
-    r = (uint8_t)(j == TP_NB - 1 ? 0 : j + 1);
-    {
-        int16_t base = (int16_t)((int16_t)tp_log2q((uint32_t)L[j]) - (int16_t)(8 * TP_L));
+    /* 1. high-pass at 2.1 Hz, twice */
+    u -= smooth(0, 3, u);
+    u -= smooth(1, 3, u);
+    /* 2. low-pass at 11 Hz, twice */
+    m = smooth(3, 1, smooth(2, 1, u));
+    /* 3. high-pass at 4.6 Hz, twice */
+    hi = m - smooth(4, 2, m);
+    hi -= smooth(5, 2, hi);
+    /* 4 to 6. the low band is what that high-pass removed; envelopes */
+    envelopes(0, m - hi);
+    envelopes(1, hi);
+
+    /* 7. one ratio refreshed on phases 0 and 1 */
+    if (q < TP_NB) {
+        int16_t base = (int16_t)((int16_t)tp_log2q16((uint32_t)L[q]) - (int16_t)(16 * (TP_L + TP_FRAC)));
         if (base < (int16_t)TP_FLOOR) base = (int16_t)TP_FLOOR;
-        rat[j] = tp_sat8((int16_t)((int16_t)tp_front_level(j) - base));
+        rat[q] = tp_sat8((int16_t)(tp_front_level(q) - base));
     }
 
-    /* 6. sample counter */
+    /* 8. sample counter and phase */
     if (n < TP_READY_AT) n++;
+    q = (uint8_t)((uint8_t)(q + 1) & 3);
 }

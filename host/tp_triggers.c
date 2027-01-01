@@ -9,8 +9,10 @@
  *     SEGMENT DECLARED ONSET STRONG RELEASED
  *
  * all but SEGMENT in samples from the start of the segment: DECLARED is the
- * sample at which the state left idle, ONSET is DECLARED minus the onset age
- * at that sample, STRONG the sample at which the state became strong (-1 if
+ * sample at which the state left idle; ONSET is the first frame after the
+ * score was last below the back-dating threshold, that is DECLARED minus
+ * four samples for each frame of the onset age but one (DECLARED itself when
+ * the age is 0, after a clipped sample); STRONG the sample at which the state became strong (-1 if
  * it never did), RELEASED the sample at which it returned to idle (-1 if the
  * segment ended first).
  *
@@ -54,7 +56,7 @@ int main(void) {
             s = tp_decide_state();
             if (last == TP_IDLE && s != TP_IDLE) {
                 declared = (long)i;
-                onset = (long)i - (long)tp_decide_age();
+                onset = tp_decide_age() > 0 ? (long)i - 4 * ((long)tp_decide_age() - 1) : (long)i;
                 strong = s == TP_STRONG ? (long)i : -1;
             } else if (last != TP_IDLE && s == TP_STRONG && strong < 0) {
                 strong = (long)i;

@@ -137,6 +137,8 @@ checksum is `s2 * 65536 + s1`.
    the checksum read through the debugger. Done by hand before any firmware
    result is reported, and after any compiler change.
 
+   **Not yet run for arithmetic version 3**: levels 1 and 2 pass for it
+   (2027-01-02), the chip has not been flashed with it.
    Run on 2027-01-01 on an eZ430-F2013 (arithmetic version 2, commit
    `c8bbb48`, constants: `l` 8, hold 10, release 50, refractory 100, strong
    window 100, slow mode, strong levels 60 and 70 on bands 1 and 3; the

@@ -133,7 +133,11 @@ timer interrupt (while a byte is being sent): load next bit
 ## Memory budget
 
 Figures are measured in `mspdebug`'s simulator unless marked as estimates.
-State on 2027-01-01, after the savings below were applied.
+State on 2027-01-01, after the savings below were applied; these are
+**arithmetic version 2's**. Version 3 (2027-01-02): front end 45, decision 8,
+stack 40, 1,346 bytes of code, 2,540 cycles per sample
+(`01-front-end.md`, *Memory and cost, measured*), which leaves about 12
+bytes of RAM where the table below leaves 8.
 
 **RAM, 128 bytes.**
 

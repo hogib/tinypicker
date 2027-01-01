@@ -93,18 +93,18 @@ def stack_depth(elf: Path) -> int:
     return len(stack) - next(i for i, v in enumerate(stack) if v != 0xAA)
 
 
-FAST = dict(l=8, hold=10, release=50, refractory=100, strong_window=100)
+FAST = dict(s=5, l=8, t_on=40, delta=20, release=12, refractory=25, strong_window=25)
 
 CASES = {
-    "rule": Constants(**FAST),
-    "strong-gate-slow": Constants(**FAST, hold_mode="slow", strong_level=(None, 60, None, 70)),
-    "all-weights": Constants(**FAST, weights=(1, -1, 2, -2, 4, -4, 1), clip=127, t_on=40, t_off=-20),
-    "capped": Constants(**FAST, s=7, strong_level=(None, 40, None, 50)),
+    "sum": Constants(**FAST),
+    "strong-gate": Constants(**FAST, strong_level=(None, 100)),
+    "all-weights": Constants(**{**FAST, "t_on": 200}, w_lo=2, w_hi=2, w_pair=4, clip=127, pre=255),
+    "longest": Constants(**{**FAST, "s": 8, "l": 12}),
     "defaults": Constants(),
 }
 # Cases whose score does not rise into an event on these bursts, or whose long
 # envelope needs longer than this sequence to settle. They still clip.
-NO_EVENT = ("defaults", "all-weights", "capped")
+NO_EVENT = ("defaults", "longest")
 
 
 @pytest.mark.parametrize("name", CASES)

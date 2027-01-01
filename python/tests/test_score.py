@@ -115,7 +115,7 @@ def test_requantise():
 
 @pytest.mark.skipif(shutil.which("cc") is None or shutil.which("make") is None, reason="needs cc and make")
 def test_c_trigger_tool_matches_the_reference(tmp_path):
-    c = Constants(l=8, hold=10, release=50, refractory=100, strong_window=100, strong_level=(None, 60, None, 70))
+    c = Constants(s=5, l=8, t_on=40, delta=20, release=12, refractory=25, strong_window=25, strong_level=(None, 100))
 
     def noise(n, shift, seed):
         g = Generator(seed)
@@ -133,7 +133,7 @@ def test_c_trigger_tool_matches_the_reference(tmp_path):
         for i, x in enumerate(seq):
             o = p.step(x)
             if last == IDLE and o.state != IDLE:
-                eps.append([i, i - o.age, i if o.state == 2 else -1])
+                eps.append([i, i - 4 * (o.age - 1) if o.age else i, i if o.state == 2 else -1])  # the age is in frames; see host/tp_triggers.c
             elif last != IDLE and o.state == 2 and eps[-1][2] < 0:
                 eps[-1][2] = i
             last = o.state

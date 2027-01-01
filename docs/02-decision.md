@@ -1,9 +1,13 @@
 # 02 · Decision
 
-Status: 2027-01-01. Implemented in Python (`python/src/tinypicker/decide.py`)
-and C (`firmware/tp_decide.c`), which agree on the desktop and in the
-simulated chip. No constant is tuned: the search has not been written. The
-choices under *Decided* were fixed by the user on 2027-01-01.
+Status: 2027-01-02. **The code implements arithmetic version 3**, defined in
+the section *Version 3* at the end: Python reference
+(`python/src/tinypicker/decide.py`) and C (`firmware/tp_decide.c`), which
+agree on the desktop and in the simulated chip. Everything before that
+section describes version 2, the design of the first attempt
+(`08-results.md`), and is kept as the record of it; its code is at the local
+tag `v2-attempt1`. The choices under *Decided* were fixed by the user on
+2027-01-01.
 
 The decision stage reads the front end's per-band ratios and levels
 (`01-front-end.md`) and keeps one of three states: idle, event, strong event.
@@ -226,11 +230,9 @@ Fixed by the user on 2027-01-01:
    one for 0.1 per hour (the alarm setting), reported side by side.
 3. Allowed weights: off, ±1, ±2, ±4, that is shifts 0 to 2.
 
-## Version 3 (draft, not implemented)
+## Version 3
 
-Status: 2027-01-01, draft for review. The code still implements version 2
-above. This section replaces *Exact definition* once it is accepted. It
-follows the prototype's rule with the constants its search chose under
+Status: 2027-01-02, implemented. It follows the prototype's rule with the constants its search chose under
 per-station thresholds (`05-evaluation.md`, *Second attempt*).
 
 ### What changes from version 2
@@ -319,7 +321,7 @@ stations ran from 24 to 71.
 
 The search with the compiled trigger measures what these cost.
 
-### Memory, estimated
+### Memory, measured
 
 | | bytes of RAM |
 |---|---:|
@@ -329,7 +331,9 @@ The search with the compiled trigger measures what these cost.
 | **decision** | **8** |
 
 With the front end's 45 that is 53 static bytes against version 2's 58 and
-the limit of 60.
+the limit of 60 (`01-front-end.md`, *Memory and cost, measured*). In the
+test and measurement builds `T_on` is a compile-time constant; reading it
+from information memory comes with the product firmware.
 
 ### Finding the constants
 
@@ -341,11 +345,16 @@ decision, the stored features are exact.
 
 ### Open
 
-1. **Accumulated excess.** Every fold of the leave-one-station-out check
-   under the pooled threshold chose it; the search under per-station
-   thresholds chose the hold. If the rerun's folds choose it again, it is
-   added as a second duration rule (one 16-bit accumulator in place of
-   `run`).
-2. **The 0.5-per-hour alarm setting.** With a per-site threshold it needs
+1. **Accumulated excess: left out** (settled 2027-01-02). All eight
+   leave-one-station-out folds under per-station thresholds chose the hold.
+   A sweep of 24 accumulated-excess settings found none within the pick and
+   delay limits above 0.583 station-average recall, against 0.613 for the
+   hold; the one that beat the hold (0.621) declared a median 0.84 s after
+   P.
+2. **Release.** With the prototype's `D = 0` and `R = 1` the event state
+   ends at the first frame under the threshold, so it can last tens of
+   milliseconds. A receiver polling the state needs it to last; `D` and `R`
+   get real values in the search with the compiled trigger.
+3. **The 0.5-per-hour alarm setting.** With a per-site threshold it needs
    no constants of its own, only a second `T_on` per site. Whether the other
    constants should differ for it is not tested.

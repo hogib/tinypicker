@@ -7,7 +7,7 @@ definitions"; the order of the outputs in docs/02-decision.md.
 from dataclasses import dataclass
 
 from .arith import I16_MAX, I16_MIN
-from .constants import Constants
+from .constants import BANDS, Constants
 from .decide import Decision
 from .front import FrontEnd
 
@@ -34,10 +34,10 @@ class Picker:
 
     def step(self, x: int) -> Output:
         f, d = self.front, self.decision
-        f.step(x, d.hold())
-        lev = [f.level(j) for j in range(f.nb)]
+        f.step(x)
+        lev = [f.level(j) for j in range(BANDS)]
         ready = f.ready()
-        d.step(x, f.rat, lev, ready)
+        d.step(x, f.rat, lev, ready, f.phase == 3)
         return Output(tuple(f.rat), tuple(lev), d.z, d.state, d.age, ready, x in (I16_MIN, I16_MAX))
 
 

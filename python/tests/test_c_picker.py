@@ -13,11 +13,12 @@ from pathlib import Path
 
 import pytest
 
-from tinypicker.constants import WEIGHTS, Constants
+from tinypicker.constants import BAND_WEIGHTS, BANDS, PAIR_WEIGHTS, Constants
 from tinypicker.decide import EVENT, STRONG
 from tinypicker.picker import Generator, run
 
 REPO = Path(__file__).resolve().parents[2]
+REC = f"<{BANDS}b{BANDS}hhBHB"  # ratios, levels, score, state, age, flags
 
 pytestmark = pytest.mark.skipif(shutil.which("cc") is None or shutil.which("make") is None, reason="needs cc and make")
 
@@ -44,10 +45,9 @@ def samples():
 
 def reference(c: Constants, seq):
     outs, checksum = run(c, seq)
-    nb = c.bands
     rec = bytearray()
     for o in outs:
-        rec += struct.pack(f"<{2 * nb}bhBHB", *o.rat, *o.lev, o.z, o.state, o.age, int(o.ready) + 2 * int(o.clipped))
+        rec += struct.pack(REC, *o.rat, *o.lev, o.z, o.state, o.age, int(o.ready) + 2 * int(o.clipped))
     return bytes(rec), checksum, outs
 
 
@@ -75,29 +75,27 @@ def compare(c: Constants, tmp_path: Path):
     got, got_sum = c_picker(c, seq, tmp_path)
     assert len(got) == len(want)
     if got != want:
-        nb = c.bands
-        rec = 2 * nb + 6
+        rec = struct.calcsize(REC)
         i = next(k for k in range(len(want)) if got[k] != want[k]) // rec
-        fmt = f"<{2 * nb}bhBHB"
         pytest.fail(
             f"first difference at sample {i} (x = {seq[i]}): "
-            f"reference {struct.unpack(fmt, want[i * rec:(i + 1) * rec])}, C {struct.unpack(fmt, got[i * rec:(i + 1) * rec])}"
+            f"reference {struct.unpack(REC, want[i * rec:(i + 1) * rec])}, C {struct.unpack(REC, got[i * rec:(i + 1) * rec])}"
         )
     assert got_sum == want_sum
     return outs
 
 
-FAST = dict(l=8, hold=10, release=50, refractory=100, strong_window=100)
+FAST = dict(s=5, l=8, t_on=40, delta=20, release=12, refractory=25, strong_window=25)  # short envelopes, so that short bursts give large ratios
 
 CASES = {
-    "rule": Constants(**FAST),
-    "strong-gate": Constants(**FAST, strong_level=(None, 60, None, 70)),
-    "long-refractory": Constants(**{**FAST, "refractory": 3000}),
-    "slow": Constants(**FAST, hold_mode="slow"),
-    "all-weights": Constants(**FAST, weights=(1, -1, 2, -2, 4, -4, 1), clip=127, t_on=40, t_off=-20),
-    "negative-thresholds": Constants(**FAST, weights=(-4, 0, 0, 0, 0, 0, -1), t_on=-10, t_off=-100),
-    "capped": Constants(**FAST, s=7, strong_level=(None, 40, None, 50)),
-    "short": Constants(**FAST, s=4, weights=(4, -4, 2, -2, 1, -1, 4), clip=100, t_on=60, t_off=0),
+    "sum": Constants(**FAST),
+    "strong-gate": Constants(**FAST, strong_level=(None, 100)),
+    "long-refractory": Constants(**{**FAST, "refractory": 255}),
+    "prototype-release": Constants(**{**FAST, "delta": 0, "release": 1}),
+    "all-weights": Constants(**{**FAST, "t_on": 200}, w_lo=2, w_hi=2, w_pair=4, clip=127, pre=255),
+    "pair-only": Constants(**FAST, w_lo=0, w_hi=0, w_pair=2, pre=0),
+    "long-hold": Constants(**FAST, hold=40, strong_level=(60, None)),
+    "chosen": Constants(),  # the prototype's constants; on these bursts the 1.28 s envelope hardly rises
 }
 
 
@@ -115,29 +113,29 @@ def test_the_sequence_exercises_every_state(tmp_path):
     releases = sum(1 for a, b in zip(states, states[1:]) if a != 0 and b == 0)
     assert triggers >= 4 and releases >= 4
     assert any(o.clipped for o in outs)
-    assert max(o.age for o in outs) == 511
+    # both limits of the age: 125 frames while idle, and running on during an event
+    ages = compare(CASES["all-weights"], tmp_path / "w") if (tmp_path / "w").mkdir() is None else None
+    assert any(o.age == 125 and o.state == 0 for o in ages) and max(o.age for o in ages) > 125
 
 
 def test_c_picker_matches_reference_for_random_constants(tmp_path):
     rng = random.Random(20270102)
     for k in range(10):
-        bands = 4
-        t_on = rng.randint(-20, 120)
+        s, l = rng.randint(4, 8), rng.randint(8, 10)
+        t_on = rng.randint(1, 255)
         c = Constants(
-            bands=bands,
-            s=rng.randint(4, 7),
-            l=rng.randint(8, 10),
-            hold_mode=rng.choice(("hold", "slow")),
-            floor=rng.randint(-20, 40),
+            s=s, l=l,
+            floor=rng.randint(-120, 40),
             clip=rng.randint(0, 127),
-            weights=tuple(rng.choice(WEIGHTS) for _ in range(2 * bands - 1)),
+            w_lo=rng.choice(BAND_WEIGHTS), w_hi=rng.choice(BAND_WEIGHTS), w_pair=rng.choice(PAIR_WEIGHTS),
             t_on=t_on,
-            t_off=rng.randint(t_on - 60, t_on),
-            hold=rng.randint(1, 60),
-            release=rng.randint(1, 400),
-            refractory=rng.randint(0, 600),
-            strong_window=rng.randint(0, 400),
-            strong_level=tuple(rng.choice((None, rng.randint(-32, 71))) for _ in range(bands)),
+            pre=rng.randint(0, 255),
+            delta=rng.randint(0, t_on - 1),
+            hold=rng.randint(1, 40),
+            release=rng.randint(1, 100),
+            refractory=rng.randint(0, 255),
+            strong_window=rng.randint(0, 254),
+            strong_level=tuple(rng.choice((None, rng.randint(-16 * (s + 6), 16 * (24 - l) - 1))) for _ in range(BANDS)),
         )
         sub = tmp_path / str(k)
         sub.mkdir()

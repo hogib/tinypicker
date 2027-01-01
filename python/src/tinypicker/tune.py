@@ -36,7 +36,9 @@ from pathlib import Path
 
 from . import engine, segments, splits, store
 from .baselines import FilterPicker, StaLta
-from .constants import WEIGHTS, Constants
+from .constants import Constants
+
+WEIGHTS = (0, 1, -1, 2, -2, 4, -4)  # version 2's; the tinypicker search here is version 2's and is rewritten for version 3 next
 
 STALTA_GRID = dict(band=((1.0, 10.0), (2.0, 10.0), (2.0, 20.0), (3.0, 10.0)), sta=(0.5, 1.0, 2.0), lta=(5.0, 10.0, 20.0, 30.0, 60.0))
 FP_WINDOWS = ((3.0, 5.0, 0.2), (6.0, 10.0, 0.4), (1.5, 2.5, 0.1), (6.0, 10.0, 0.2), (6.0, 10.0, 0.8), (12.0, 20.0, 0.4), (12.0, 20.0, 0.8))  # Lomax's, doubled, halved; then around the best of those
