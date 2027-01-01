@@ -3,6 +3,8 @@
     uv run python -m tinypicker.diagnose imitate --gain 2
     uv run python -m tinypicker.diagnose ladder  --gain 2
     uv run python -m tinypicker.diagnose cascade --gain 2
+    uv run python -m tinypicker.diagnose tree    --gain 2
+    uv run python -m tinypicker.diagnose chain   --gain 2
 
 docs/08-results.md: at 1 false alarm per hour of screened noise the tuned
 STA/LTA (3-10 Hz, STA 2 s, LTA 5 s) finds more onsets than the trigger.
@@ -17,6 +19,10 @@ STA/LTA (3-10 Hz, STA 2 s, LTA 5 s) finds more onsets than the trigger.
 - cascade: the same STA/LTA behind band filters made of repeated one-pole
   stages (shifts only), to see how much of a Butterworth band's recall a
   sharper multiplier-free band recovers.
+- tree: three bands from six shared high-pass stages, split by subtraction
+  (a first candidate for arithmetic version 3; its 4.6-11 Hz band leaks high
+  frequencies and scores poorly), and finer level steps.
+- chain: high-pass twice, low-pass twice, then a split: the second candidate.
 
 Both use the search part only and write to `<root>/results/diagnose/`.
 """
@@ -49,7 +55,7 @@ class Float:
     square: bool
     sta: float  # time constants of the exponential averages, samples
     lta: float
-    quantise: bool = False  # ratio from levels floored to eighths of an octave
+    quantise: int = 0  # when set, ratio from levels floored to 1/quantise octave (True: eighths)
 
 
 def one_pole(x: np.ndarray, k: int) -> np.ndarray:
@@ -57,6 +63,32 @@ def one_pole(x: np.ndarray, k: int) -> np.ndarray:
         return x
     a = 2.0**-k
     return lfilter([a], [1.0, a - 1.0], x)
+
+
+def tree(x: np.ndarray) -> dict:
+    """a: above 2.1 Hz (two stages, shift 3); h: above 4.6 Hz (two more, shift
+    2); top: above 11 Hz (two more, shift 1); low = a - h; mid = h - top."""
+
+    def hp2(v, k):
+        v = v - one_pole(v, k)
+        return v - one_pole(v, k)
+
+    a = hp2(x, 3)
+    h = hp2(a, 2)
+    top = hp2(h, 1)
+    return dict(low=a - h, mid=h - top, top=top, above=h)
+
+
+def chain(x: np.ndarray) -> dict:
+    """a: above 2.1 Hz; m = a low-passed twice at 11 Hz (2.1-11 Hz); hi = m
+    high-passed twice at 4.6 Hz; lo = m - hi; top = a - m (what the low-pass
+    removed)."""
+    a = x - one_pole(x, 3)
+    a = a - one_pole(a, 3)
+    m = one_pole(one_pole(a, 1), 1)
+    hi = m - one_pole(m, 2)
+    hi = hi - one_pole(hi, 2)
+    return dict(m=m, hi=hi, lo=m - hi, top=a - m)
 
 
 def ratio(d: Float, x: np.ndarray) -> np.ndarray:
@@ -70,14 +102,19 @@ def ratio(d: Float, x: np.ndarray) -> np.ndarray:
             b = b - one_pole(b, k_hp)
         for _ in range(n):
             b = one_pole(b, k_lp)
+    elif d.band[0] == "chain":  # high-pass 2.1 Hz twice, low-pass 11 Hz twice, then a split at 4.6 Hz
+        b = chain(x)[d.band[1]]
+    elif d.band[0] == "tree":  # three bands from six high-pass stages, split by subtraction
+        b = tree(x)[d.band[1]]
     else:
         b = one_pole(x, d.band[1]) - one_pole(x, d.band[2])
     cf = b * b if d.square else np.abs(b)
     s = lfilter([1.0 / d.sta], [1.0, 1.0 / d.sta - 1.0], cf)
     lt = lfilter([1.0 / d.lta], [1.0, 1.0 / d.lta - 1.0], cf)
     if d.quantise:
-        q = np.floor(8.0 * np.log2(np.maximum(s, 1e-9))) - np.floor(8.0 * np.log2(np.maximum(lt, 1e-9)))
-        return 2.0 ** (q / 8.0)
+        steps = 8.0 if d.quantise is True else float(d.quantise)
+        q = np.floor(steps * np.log2(np.maximum(s, 1e-9))) - np.floor(steps * np.log2(np.maximum(lt, 1e-9)))
+        return 2.0 ** (q / steps)
     return s / np.maximum(lt, 1e-9)
 
 
@@ -153,8 +190,34 @@ CASCADES = [
 ]  # fmt: skip
 
 
+TREE = [
+    ("tree mid (4.6-11 Hz), 2 s / 5 s", Float(("tree", "mid"), False, 200, 500)),
+    ("tree low (2.1-4.6 Hz), 2 s / 5 s", Float(("tree", "low"), False, 200, 500)),
+    ("tree top (above 11 Hz), 2 s / 5 s", Float(("tree", "top"), False, 200, 500)),
+    ("tree above 4.6 Hz, 2 s / 5 s", Float(("tree", "above"), False, 200, 500)),
+    ("tree mid, 1.28 s / 5.12 s", Float(("tree", "mid"), False, 128, 512)),
+    ("tree mid, 0.64 s / 5.12 s", Float(("tree", "mid"), False, 64, 512)),
+    ("tree mid, 0.64 s / 20.48 s", Float(("tree", "mid"), False, 64, 2048)),
+    ("tree mid, 1.28 s / 5.12 s, eighth-octave levels", Float(("tree", "mid"), False, 128, 512, 8)),
+    ("tree mid, 1.28 s / 5.12 s, sixteenth-octave levels", Float(("tree", "mid"), False, 128, 512, 16)),
+    ("tree mid, 1.28 s / 5.12 s, thirty-second-octave levels", Float(("tree", "mid"), False, 128, 512, 32)),
+]  # fmt: skip
+
+
+CHAIN = [
+    ("chain m (2.1-11 Hz), 2 s / 5 s", Float(("chain", "m"), False, 200, 500)),
+    ("chain hi (4.6-11 Hz), 2 s / 5 s", Float(("chain", "hi"), False, 200, 500)),
+    ("chain lo (2.1-4.6 Hz), 2 s / 5 s", Float(("chain", "lo"), False, 200, 500)),
+    ("chain top (above 11 Hz), 2 s / 5 s", Float(("chain", "top"), False, 200, 500)),
+    ("chain m, 1.28 s / 5.12 s", Float(("chain", "m"), False, 128, 512)),
+    ("chain m, 0.64 s / 5.12 s", Float(("chain", "m"), False, 64, 512)),
+    ("chain m, 1.28 s / 5.12 s, eighth-octave levels", Float(("chain", "m"), False, 128, 512, 8)),
+    ("chain hi, 1.28 s / 5.12 s", Float(("chain", "hi"), False, 128, 512)),
+]  # fmt: skip
+
+
 def cmd_ladder(args, ds: engine.Dataset, out) -> None:
-    for name, d in CASCADES if args.cmd == "cascade" else LADDER:
+    for name, d in dict(cascade=CASCADES, tree=TREE, ladder=LADDER, chain=CHAIN)[args.cmd]:
         c = Cached(ds, d)
         thr, rate, _ = tune.lowest_passing(c.false_alarm_rate, 1.02, 80.0, args.target, integer=False, tol=0.005)
         t = c.tally(thr)
@@ -194,7 +257,7 @@ def out_dir():
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Diagnostics on the search part.")
-    ap.add_argument("cmd", choices=["imitate", "ladder", "cascade"])
+    ap.add_argument("cmd", choices=["imitate", "ladder", "cascade", "tree", "chain"])
     ap.add_argument("--gain", type=int, default=2, choices=segments.GAINS)
     ap.add_argument("--target", type=float, default=1.0)
     args = ap.parse_args(argv)
