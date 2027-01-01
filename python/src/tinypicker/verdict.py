@@ -47,9 +47,8 @@ SEED = 20270101
 def with_threshold(kind: str, best: dict):
     """(function threshold -> detector, search range, integer?) from a best-*.json of tinypicker.tune."""
     if kind == "tinypicker":
-        p = best["params"]
-        lo, hi = tune.z_range(p)
-        return (lambda t: tune.constants_from(p, int(t))), (lo, hi), True
+        raise SystemExit("this module scored the first attempt (arithmetic version 2, tag v2-attempt1) and is not yet written for version 3 "
+                         "and the second attempt's per-station thresholds")
     s = best["settings"]
     if kind == "stalta":
         return (lambda on: StaLta(tuple(s["band"]), s["sta"], s["lta"], on, s["off"])), (1.6, 80.0), False

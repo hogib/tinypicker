@@ -55,10 +55,11 @@ $(B)/host/tp_replay: host/tp_replay.c $(CORE) $(HDRS) $(B)/tp_constants.h
 	$(HOST_CC) $(HOST_CFLAGS) -I$(B) -Ifirmware -o $@ host/tp_replay.c $(CORE)
 
 # Built for speed, without the sanitizer: it runs over the whole store. Its
-# arithmetic is the code that tp_replay checks against the reference.
+# arithmetic is the code that tp_replay checks against the reference. The
+# threshold is a variable here, set from the command line.
 $(B)/host/tp_triggers: host/tp_triggers.c $(CORE) $(HDRS) $(B)/tp_constants.h
 	@mkdir -p $(B)/host
-	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -I$(B) -Ifirmware -o $@ host/tp_triggers.c $(CORE)
+	$(HOST_CC) -std=c11 -O2 -Wall -Wextra -Werror -Wconversion -Wsign-conversion -DTP_T_ON_VALUE=tp_t_on -I$(B) -Ifirmware -o $@ host/tp_triggers.c $(CORE)
 
 # Measurement skeleton (not the product firmware), linked for the simulator.
 $(B)/fw/skel_picker_sim.elf: firmware/skel_picker.c $(CORE) $(START) $(HDRS) $(B)/tp_constants.h

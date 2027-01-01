@@ -240,6 +240,7 @@ def imitations():
 
 
 def cmd_imitate(args, ds: engine.Dataset, out) -> None:
+    raise SystemExit("imitate compared arithmetic version 2's bands with STA/LTA; it runs at the tag v2-attempt1 only")
     log = tune.Log(out_dir() / f"imitate-log-g{args.gain}-fa{args.target:g}.jsonl")
     for name, p in imitations():
         r = tune.evaluate(ds, log, p, args.target)

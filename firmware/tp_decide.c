@@ -23,6 +23,17 @@ _Static_assert(TP_RELEASE >= 1 && TP_RELEASE <= 255, "release must fit the quiet
 _Static_assert(TP_REFRACTORY >= 0 && TP_REFRACTORY <= 255, "refractory must fit one byte");
 _Static_assert(TP_STRONG_WINDOW >= 0 && TP_STRONG_WINDOW <= 254, "strong window must fit one byte");
 
+/* The threshold is the one constant that differs between sites
+ * (docs/02-decision.md). A build may name where it is read from: the product
+ * firmware a byte of information memory, the desktop trigger tool a variable.
+ * Without that it is the compile-time constant. */
+#ifndef TP_T_ON_VALUE
+#define TP_T_ON_VALUE TP_T_ON
+#else
+extern uint8_t TP_T_ON_VALUE;
+#endif
+#define T_ON ((int16_t)TP_T_ON_VALUE)
+
 static uint8_t  state;
 static uint8_t  run;
 static uint8_t  quiet;
@@ -89,9 +100,9 @@ void tp_decide_step(int16_t x) {
     if (clip) return;
     /* 5. idle: date the onset, trigger */
     if (state == TP_IDLE) {
-        if (z < (int16_t)(TP_T_ON - TP_PRE)) age = 0;
+        if (z < (int16_t)(T_ON - TP_PRE)) age = 0;
         if (tp_front_ready() && since >= (uint8_t)TP_REFRACTORY) {
-            if (z >= (int16_t)TP_T_ON) {
+            if (z >= T_ON) {
                 run++;
             } else {
                 run = 0;
@@ -107,7 +118,7 @@ void tp_decide_step(int16_t x) {
         return;
     }
     /* 6. event or strong: release */
-    if (z < (int16_t)(TP_T_ON - TP_DELTA)) {
+    if (z < (int16_t)(T_ON - TP_DELTA)) {
         quiet++;
     } else {
         quiet = 0;

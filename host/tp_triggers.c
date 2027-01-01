@@ -1,5 +1,10 @@
 /* Desktop run of the whole trigger over many independent segments.
  *
+ *     tp_triggers [T_ON] < segments
+ *
+ * T_ON, 1 to 255, replaces the constants' threshold: the threshold is the
+ * one constant set per site, and the search tries many on one build.
+ *
  * Standard input: segments one after another, each a little-endian uint32
  * sample count followed by that many little-endian int16 samples. The trigger
  * is reset before each segment, as the chip would be at power-up.
@@ -22,7 +27,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "tp_constants.h"
 #include "tp_decide.h"
+
+uint8_t tp_t_on = TP_T_ON;
 
 static int read_u32(uint32_t *v) {
     unsigned char b[4];
@@ -31,10 +39,21 @@ static int read_u32(uint32_t *v) {
     return 1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     uint32_t       n, segment = 0;
     unsigned char *buf = NULL;
     size_t         cap = 0;
+    if (argc == 2) {
+        long t = strtol(argv[1], NULL, 10);
+        if (t < 1 || t > 255 || t - TP_DELTA < 1) {
+            fprintf(stderr, "threshold %s: must be 1..255 and above the release margin\n", argv[1]);
+            return 2;
+        }
+        tp_t_on = (uint8_t)t;
+    } else if (argc != 1) {
+        fprintf(stderr, "usage: %s [T_ON] < segments\n", argv[0]);
+        return 2;
+    }
     while (read_u32(&n)) {
         long declared = -1, onset = -1, strong = -1;
         uint8_t last = TP_IDLE;

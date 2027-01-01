@@ -7,6 +7,7 @@ the code that the tests check against the Python reference.
 
 from __future__ import annotations
 
+import hashlib
 import struct
 import subprocess
 from pathlib import Path
@@ -21,9 +22,17 @@ from .store import data_root
 REPO = Path(__file__).resolve().parents[3]
 
 
+def sources_hash() -> str:
+    """Of the C the tool is built from, so that a changed source is rebuilt."""
+    h = hashlib.sha256()
+    for path in sorted([*(REPO / "firmware").glob("tp_*"), REPO / "host" / "tp_triggers.c", REPO / "Makefile", REPO / "python" / "src" / "tinypicker" / "export.py"]):
+        h.update(path.read_bytes())
+    return h.hexdigest()[:8]
+
+
 def build(c: Constants, root: Path | None = None) -> Path:
     """The trigger tool compiled with these constants (built once per set)."""
-    base = (root or data_root() / "build") / c.sha256()[:16]
+    base = (root or data_root() / "build") / f"{c.sha256()[:16]}-{sources_hash()}"
     tool = base / "host" / "tp_triggers"
     if not tool.exists():
         base.mkdir(parents=True, exist_ok=True)
