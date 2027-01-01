@@ -9,7 +9,7 @@ The second attempt's objective (docs/05-evaluation.md, "Second attempt"):
 every detector's threshold is the most sensitive one whose rate of unmatched
 triggers on the search part's whole days is at or below the target; what is
 compared is recall on the event segments, averaged over stations, among
-settings whose pick error is admissible.
+settings whose pick error and declaration delay are admissible.
 
 - stalta: a floating-point STA/LTA over a grid of bands and windows, tuned
   under that objective. It stands in for ayzek's STA/LTA here (the two agreed
@@ -46,6 +46,7 @@ FRAME = 4  # features every fourth sample
 RETRIGGER_S = 5.0
 STEPS = 16  # level steps per octave
 PICK_LIMIT_S = 0.13  # admissible median absolute pick error: FilterPicker's 0.03 s on the search part plus 0.1 s
+DELAY_LIMIT_S = 0.5  # admissible median delay from the reference P to the declaration (user's decision, 2027-01-01)
 WORKERS = engine.WORKERS
 
 
@@ -248,9 +249,14 @@ def at_rate(c: Candidate, lo: float, hi: float, target: float, integer: bool) ->
     return dict(threshold=float(thr), unmatched_per_hour=rate, evaluations=n, **c.recall(thr))
 
 
+def admissible(r: dict) -> bool:
+    return r["pick_abs"] <= PICK_LIMIT_S and r.get("delay_median", 9.0) <= DELAY_LIMIT_S
+
+
 def better(a: dict, b: dict) -> bool:
-    """Admissible pick error first, then the station-average recall."""
-    ok_a, ok_b = a["pick_abs"] <= PICK_LIMIT_S, b["pick_abs"] <= PICK_LIMIT_S
+    """An admissible setting (pick error and declaration delay within their
+    limits) beats an inadmissible one; otherwise the station-average recall decides."""
+    ok_a, ok_b = admissible(a), admissible(b)
     return (ok_a, a["macro"] if ok_a == ok_b else 0.0) > (ok_b, b["macro"] if ok_a == ok_b else 0.0)
 
 
@@ -287,7 +293,8 @@ def descend(data: Data, log: tune.Log, start: dict, target: float, passes: int, 
     p = dict(start)
     t0 = time.time()
     best = evaluate(data, log, p, target, stations)
-    say(f"start: threshold {best['threshold']:g}, {best['unmatched_per_hour']:.2f} unmatched/h, station-average recall {best['macro']:.4f}, pooled {best['pooled']:.4f}, pick {best['pick_abs']:.2f} s")
+    say(f"start: threshold {best['threshold']:g}, {best['unmatched_per_hour']:.2f} unmatched/h, station-average recall {best['macro']:.4f}, pooled {best['pooled']:.4f}, pick {best['pick_abs']:.2f} s, "
+        f"delay {best.get('delay_median', 9.0):.2f} s, admissible {admissible(best)}")
     for sweep in range(1, passes + 1):
         changed = 0
         for name, values in SPACE.items():
@@ -298,7 +305,7 @@ def descend(data: Data, log: tune.Log, start: dict, target: float, passes: int, 
                     continue
                 cand = evaluate(data, log, {**p, name: v}, target, stations)
                 if better(cand, best):
-                    say(f"pass {sweep}: {name} {p[name]} -> {v}: {best['macro']:.4f} -> {cand['macro']:.4f} (pooled {cand['pooled']:.4f}, pick {cand['pick_abs']:.2f} s, "
+                    say(f"pass {sweep}: {name} {p[name]} -> {v}: {best['macro']:.4f} -> {cand['macro']:.4f} (pooled {cand['pooled']:.4f}, pick {cand['pick_abs']:.2f} s, delay {cand.get('delay_median', 9.0):.2f} s, "
                         f"{cand['unmatched_per_hour']:.2f}/h); {(time.time() - t0) / 60:.1f} min")  # fmt: skip
                     p, best, changed = {**p, name: v}, cand, changed + 1
             data.drop_levels({p["s"], p["l"]})

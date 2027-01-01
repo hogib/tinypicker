@@ -335,6 +335,11 @@ described in `09-redesign.md`. For it, by the user's decision of 2027-01-01:
   all three detectors, structural settings from the search part.
 - **Pick time:** median absolute pick error no worse than FilterPicker's by
   more than 0.1 s, unchanged.
+- **Declaration delay:** during the search, a setting is admissible only when
+  its median delay from the reference P to the declaration is at most 0.5 s.
+  Added by the user's decision of 2027-01-01, after the prototype's first
+  search chose a setting that declared a median 1.3 s after P
+  (`09-redesign.md`). The delay is reported for every detector.
 - **Headline:** pooled recall on all expected onsets decides; the average
   over stations is reported beside it.
 - The rule is final after this attempt.
