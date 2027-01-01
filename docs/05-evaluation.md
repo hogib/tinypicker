@@ -339,6 +339,29 @@ described in `09-redesign.md`. For it, by the user's decision of 2027-01-01:
   over stations is reported beside it.
 - The rule is final after this attempt.
 
+**Changed on 2027-01-01, before validation was read again: equivalence, not
+superiority.** The first evaluation and the ayzek manuscript both say that a
+trigger of a dozen constants on amplitude ratios should not be expected to
+beat a tuned STA/LTA; the claim worth testing is that it matches one on a
+2 KB chip. The criterion that replaces the 3-point margin:
+
+- **Equivalent** when the 90% interval of the paired difference in recall
+  (tinypicker minus the better baseline, bootstrap over station-days) lies
+  inside plus or minus 10% of the scored onsets, that is within 10 recall
+  points. This is two one-sided tests at 5% with the ayzek manuscript's
+  margin (its equivalence endpoint: "a margin of 10% of the scorable
+  events").
+- **Ahead** when that interval lies above zero. **Behind** when it lies below
+  zero and not inside the margin.
+- **Continue** to the product firmware when tinypicker is equivalent or
+  ahead and the pick-time condition holds. **Stop** otherwise.
+- Recall against the rate of unmatched triggers is reported as a curve for
+  every detector (0.5, 1, 2, 4 and 8 per hour), so that no single operating
+  point carries the result. The rate of 2 per hour decides.
+
+The margin is wide: 10 points. A result inside it says the two are not far
+apart, and the difference and its interval are reported with it.
+
 ## Freeze and test
 
 1. The method, the gain, the operating points of all three detectors and the
@@ -380,4 +403,5 @@ For the second attempt, fixed by the user on 2027-01-01:
 | bar | the better of STA/LTA and FilterPicker |
 | operating point | 2 unmatched triggers per hour on whole unscreened days; 0.5 for the alarm setting |
 | headline | pooled recall decides; station average reported |
-| margin, pick-time allowance | unchanged: 3 points, 0.1 s |
+| criterion | equivalence with the better baseline: 90% interval of the paired difference within ±10 recall points (changed from a 3-point lead, same day) |
+| pick-time allowance | unchanged: 0.1 s |

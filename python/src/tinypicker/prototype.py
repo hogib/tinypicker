@@ -3,6 +3,7 @@
     uv run python -m tinypicker.prototype stalta --gain 2
     uv run python -m tinypicker.prototype search --gain 2 [--start NAME] [--passes 3]
     uv run python -m tinypicker.prototype loso   --gain 2 --from BEST.json
+    uv run python -m tinypicker.prototype compare --gain 2
 
 The second attempt's objective (docs/05-evaluation.md, "Second attempt"):
 every detector's threshold is the most sensitive one whose rate of unmatched
@@ -15,6 +16,8 @@ settings whose pick error is admissible.
   to half a point at the screened operating point, docs/09).
 - search: coordinate descent over the prototype trigger's constants.
 - loso: the search repeated with each station left out, scored on it.
+- compare: the best prototype against the best STA/LTA: recall against the
+  rate of unmatched triggers, and the equivalence test at the target rate.
 
 The prototype is not the integer trigger. Its front end is the proposed one
 (three bands from six one-pole stages) in floating point, with levels in 1/16
@@ -211,6 +214,35 @@ class Candidate:
                     delay_median=float(np.median(delays)) if len(delays) else float("nan"))  # fmt: skip
 
 
+def outcomes(c: Candidate, t_on: float) -> list[tuple]:
+    """(station, day, event id, detected) for every scored onset, in a fixed order."""
+    with ThreadPoolExecutor(WORKERS) as pool:
+        found = list(pool.map(lambda a: c.trig(a[1], t_on), zip(c.data.events, c.z_events)))
+    rows = []
+    for (station, m, _), tr in zip(c.data.events, found):
+        t = score.Tally()
+        t.add(m, tr)
+        rows += [(station, int(mt.onset.p_ref // 86400), mt.onset.event_id, mt.trigger is not None) for mt in t.matches]
+    return rows
+
+
+def paired(a: list[tuple], b: list[tuple], seed: int = 20270101, n: int = 2000) -> dict:
+    """Recall of a minus recall of b on the same onsets, with 90% and 95%
+    intervals from a bootstrap over station-days."""
+    assert [r[:3] for r in a] == [r[:3] for r in b]
+    groups: dict[tuple, list[int]] = {}
+    for k, r in enumerate(a):
+        groups.setdefault(r[:2], []).append(k)
+    da, db = np.array([r[3] for r in a], float), np.array([r[3] for r in b], float)
+    sums = np.array([[da[v].sum(), db[v].sum(), len(v)] for v in groups.values()])
+    pick = np.random.default_rng(seed).integers(0, len(sums), size=(n, len(sums)))
+    tot = sums[pick].sum(axis=1)
+    d = (tot[:, 0] - tot[:, 1]) / tot[:, 2]
+    return dict(onsets=len(a), station_days=len(sums), recall_a=float(da.mean()), recall_b=float(db.mean()), difference=float(da.mean() - db.mean()),
+                interval90=[float(np.percentile(d, 5)), float(np.percentile(d, 95))], interval95=[float(np.percentile(d, 2.5)), float(np.percentile(d, 97.5))],
+                only_a=int(((da == 1) & (db == 0)).sum()), only_b=int(((da == 0) & (db == 1)).sum()))  # fmt: skip
+
+
 def at_rate(c: Candidate, lo: float, hi: float, target: float, integer: bool) -> dict:
     thr, rate, n = tune.lowest_passing(c.unmatched_rate, lo, hi, target, integer=integer, tol=0.005)
     return dict(threshold=float(thr), unmatched_per_hour=rate, evaluations=n, **c.recall(thr))
@@ -315,6 +347,47 @@ def cmd_stalta(args, data: Data) -> int:
     return 0
 
 
+def stalta_candidate(data: Data, key: str) -> Candidate:
+    name, band, sta, lta = next(g for g in STALTA_GRID if f"{g[0]}, STA {g[2]:g} s, LTA {g[3]:g} s" == key)
+    d = diagnose.Float(band, band[0] == "butter", sta * FS, lta * FS)
+
+    def trace(it):
+        return diagnose.ratio(d, it[2])[FRAME - 1 :: FRAME].astype(np.float32)
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        ze, zd = list(pool.map(trace, data.events)), list(pool.map(trace, data.days))
+    return Candidate(data, traces=(ze, zd), trig=lambda z, t: trig_hold(z, t, 1, 0.0))
+
+
+MARGIN = 0.10  # equivalence margin, as a share of the scored onsets (the ayzek manuscript's, Table of endpoints)
+RATES = (0.5, 1.0, 2.0, 4.0, 8.0)
+
+
+def cmd_compare(args, data: Data) -> int:
+    """The prototype against the tuned STA/LTA: the trade-off curve, and at the
+    target rate the paired difference with the equivalence test (two one-sided
+    tests at 5%: the 90% interval inside +-MARGIN)."""
+    folder = out_dir(args)
+    proto = json.loads((folder / f"best-prototype-{args.start}.json").read_text())
+    sl = json.loads((folder / "best-stalta.json").read_text())
+    cp, cs = Candidate(data, proto["params"]), stalta_candidate(data, sl["key"])
+    curve = []
+    for rate in RATES:
+        a = at_rate(cp, 0, z_max(proto["params"]), rate, integer=True)
+        b = at_rate(cs, 1.02, 80.0, rate, integer=False)
+        curve.append(dict(rate=rate, prototype=a, stalta=b))
+        print(f"{rate:g} unmatched/h: prototype {a['unmatched_per_hour']:.2f}/h pooled {a['pooled']:.4f} station-average {a['macro']:.4f} pick {a['pick_abs']:.2f} s delay {a['delay_median']:.2f} s | "
+              f"STA/LTA {b['unmatched_per_hour']:.2f}/h pooled {b['pooled']:.4f} station-average {b['macro']:.4f} pick {b['pick_abs']:.2f} s delay {b['delay_median']:.2f} s", flush=True)  # fmt: skip
+    at = next(c for c in curve if c["rate"] == args.target)
+    d = paired(outcomes(cp, at["prototype"]["threshold"]), outcomes(cs, at["stalta"]["threshold"]))
+    lo, hi = d["interval90"]
+    verdict = "ahead" if lo > 0 else "equivalent" if -MARGIN < lo and hi < MARGIN else "behind" if hi < 0 else "undecided"
+    print(f"at {args.target:g}/h, prototype - STA/LTA: {d['difference']:+.4f}, 90% interval {lo:+.4f} to {hi:+.4f}, 95% {d['interval95'][0]:+.4f} to {d['interval95'][1]:+.4f} "
+          f"on {d['onsets']} onsets, {d['station_days']} station-days; only prototype {d['only_a']}, only STA/LTA {d['only_b']}; margin +-{MARGIN:g}: {verdict}", flush=True)  # fmt: skip
+    (folder / f"compare-{args.start}.json").write_text(json.dumps(dict(prototype=proto["params"], stalta=sl["key"], curve=curve, paired=d, margin=MARGIN, verdict=verdict), indent=1))
+    return 0
+
+
 def cmd_search(args, data: Data) -> int:
     log = tune.Log(out_dir(args) / "search.jsonl")
     print(f"start {args.start}; {len(log.rows)} settings already scored", flush=True)
@@ -345,7 +418,7 @@ def cmd_loso(args, data: Data) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Floating-point prototype of the redesign, search part only.")
-    ap.add_argument("cmd", choices=["stalta", "search", "loso"])
+    ap.add_argument("cmd", choices=["stalta", "search", "loso", "compare"])
     ap.add_argument("--gain", type=int, default=2, choices=segments.GAINS)
     ap.add_argument("--target", type=float, default=2.0, help="unmatched triggers per hour on whole days")
     ap.add_argument("--start", default="sum", choices=sorted(STARTS))
@@ -355,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     data = Data(args.gain)
     print(f"search part, gain {args.gain}: {len(data.events)} event segments, {len(data.days)} whole days ({data.day_hours:.0f} h); "
           f"target {args.target:g} unmatched triggers per hour", flush=True)  # fmt: skip
-    rc = dict(stalta=cmd_stalta, search=cmd_search, loso=cmd_loso)[args.cmd](args, data)
+    rc = dict(stalta=cmd_stalta, search=cmd_search, loso=cmd_loso, compare=cmd_compare)[args.cmd](args, data)
     with (out_dir(args) / "provenance.jsonl").open("a") as f:
         f.write(json.dumps(dict(when=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), argv=sys.argv, commit=store.git_commit(),
                                 gain=args.gain, target=args.target, whole_days=len(data.days))) + "\n")  # fmt: skip

@@ -49,3 +49,11 @@ def test_levels_shape_and_ratio_of_a_step():
     p = dict(pr.STARTS["sum"])
     z = pr.z_of(lev[6], lev[9], p)
     assert z[7000:7400].max() <= 16 and z[7500:7560].max() >= 45  # quiet before; both bands up by more than an octave just after the step
+
+
+def test_paired_difference_and_intervals():
+    a = [("S", d, f"e{d}-{k}", k < 8) for d in range(40) for k in range(10)]
+    b = [("S", d, f"e{d}-{k}", k < 7) for d in range(40) for k in range(10)]
+    r = pr.paired(a, b)
+    assert abs(r["difference"] - 0.1) < 1e-9 and r["only_a"] == 40 and r["only_b"] == 0
+    assert r["interval90"][0] <= 0.1 <= r["interval90"][1] and r["station_days"] == 40
