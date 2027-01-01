@@ -367,6 +367,28 @@ beat a tuned STA/LTA; the claim worth testing is that it matches one on a
 The margin is wide: 10 points. A result inside it says the two are not far
 apart, and the difference and its interval are reported with it.
 
+**Changed on 2027-01-01, before validation was read again: one threshold per
+station.** The leave-one-station-out check on the search part
+(`09-redesign.md`) showed that a single threshold set on the pooled rate does
+not hold the operating point on any one station: one noisy station (PURS)
+set the threshold for all eight, ran at about 16 unmatched triggers per hour
+itself, and left the others at 0.03 to 0.4. The same holds for the
+baselines. By the user's decision:
+
+- Every detector gets **one threshold per station**, the most sensitive one
+  whose rate of unmatched triggers on that station's own whole days is at or
+  below 2 per hour. On the validation part the thresholds come from the
+  validation stations' own whole days.
+- Every other constant is shared by all stations and comes from the search
+  part, as before.
+- A threshold that the detector's score exceeds for more than a quarter of
+  the time is refused: there a trigger latches and fires rarely, which would
+  pass for a low rate.
+- This matches deployment: a chip sits at one site and carries its own
+  threshold, set from a stretch of that site's record.
+- Pooled recall on all expected onsets still decides, now with per-station
+  thresholds; the station average is still reported.
+
 ## Freeze and test
 
 1. The method, the gain, the operating points of all three detectors and the

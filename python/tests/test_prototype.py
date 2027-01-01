@@ -57,3 +57,24 @@ def test_paired_difference_and_intervals():
     r = pr.paired(a, b)
     assert abs(r["difference"] - 0.1) < 1e-9 and r["only_a"] == 40 and r["only_b"] == 0
     assert r["interval90"][0] <= 0.1 <= r["interval90"][1] and r["station_days"] == 40
+
+
+def test_thresholds_are_set_per_station_and_a_latched_one_is_refused():
+    from types import SimpleNamespace as NS
+
+    from tinypicker import store
+
+    n = int(3600 * F) + int(store.LEAD_S * F)
+    rng = np.random.default_rng(1)
+
+    def day(station, bursts, height):
+        z = np.zeros(n, np.int16)
+        for i in rng.choice(np.arange(int(store.LEAD_S * F) + 100, n - 100, 400), bursts, replace=False):
+            z[i : i + 5] = height
+        return (station, NS(station=station, seconds=n / F, onsets=[]), None), z
+
+    items = [day("QUIET", 1, 30), day("LOUD", 40, 60)]
+    data = NS(days=[a for a, _ in items], events=[])
+    c = pr.Candidate(data, traces=([], [z for _, z in items]), trig=lambda z, t: pr.trig_hold(z, t, 1, 0.0))
+    thr, rate, _ = c.thresholds(0, 100, 2.0, integer=True)
+    assert thr["QUIET"] <= 30 < thr["LOUD"] and c.station_rate("QUIET", 0) == float("inf")

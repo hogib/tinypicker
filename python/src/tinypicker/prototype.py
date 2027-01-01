@@ -6,10 +6,11 @@
     uv run python -m tinypicker.prototype compare --gain 2
 
 The second attempt's objective (docs/05-evaluation.md, "Second attempt"):
-every detector's threshold is the most sensitive one whose rate of unmatched
-triggers on the search part's whole days is at or below the target; what is
-compared is recall on the event segments, averaged over stations, among
-settings whose pick error and declaration delay are admissible.
+every detector has one threshold per station, the most sensitive one whose
+rate of unmatched triggers on that station's whole days is at or below the
+target; what is compared is recall on the event segments, averaged over
+stations, among settings whose pick error and declaration delay are
+admissible. Constants other than the threshold are shared by all stations.
 
 - stalta: a floating-point STA/LTA over a grid of bands and windows, tuned
   under that objective. It stands in for ayzek's STA/LTA here (the two agreed
@@ -46,6 +47,7 @@ FRAME = 4  # features every fourth sample
 RETRIGGER_S = 5.0
 STEPS = 16  # level steps per octave
 PICK_LIMIT_S = 0.13  # admissible median absolute pick error: FilterPicker's 0.03 s on the search part plus 0.1 s
+LATCHED = 0.25  # a threshold the score exceeds for more than this share of the time is refused
 DELAY_LIMIT_S = 0.5  # admissible median delay from the reference P to the declaration (user's decision, 2027-01-01)
 WORKERS = engine.WORKERS
 
@@ -163,6 +165,10 @@ def triggers_of(z: np.ndarray, p: dict, t_on: float) -> list[score.Trigger]:
     return trig_accum(z, t_on, p["level"])
 
 
+def at(t_on, station: str) -> float:
+    return t_on[station] if isinstance(t_on, dict) else t_on
+
+
 class Candidate:
     """One setting's score traces over the data; thresholds are tried on them."""
 
@@ -183,19 +189,44 @@ class Candidate:
     def _use(self, station: str) -> bool:
         return self.stations is None or station in self.stations
 
-    def unmatched_rate(self, t_on: float) -> float:
+    def used(self) -> list[str]:
+        return sorted({s for s, _, _ in self.data.days if self._use(s)})
+
+    def station_rate(self, station: str, t_on: float) -> float:
+        """Unmatched triggers per hour on one station's whole days. A threshold
+        the score sits above for more than a quarter of the time is refused
+        (infinite rate): there the trigger latches and fires rarely, which
+        would pass for a low rate."""
+        items = [(seg, z) for (st, seg, _), z in zip(self.data.days, self.z_days) if st == station]
+        if sum(int((z >= t_on).sum()) for _, z in items) > LATCHED * sum(len(z) for _, z in items):
+            return float("inf")
+        with ThreadPoolExecutor(WORKERS) as pool:
+            rows = list(pool.map(lambda a: unscreened.count(a[0], self.trig(a[1], t_on)), items))
+        return sum(r["elsewhere"] for r in rows) / sum(r["hours"] for r in rows)
+
+    def thresholds(self, lo: float, hi: float, target: float, integer: bool) -> tuple[dict, dict, int]:
+        """Per station: the lowest threshold whose rate on its own whole days
+        is at or below the target. Returns (thresholds, rates, evaluations)."""
+        thr, rate, n = {}, {}, 0
+        for st in self.used():
+            t, r, k = tune.lowest_passing(lambda v, st=st: self.station_rate(st, v), lo, hi, target, integer=integer, tol=0.005)
+            thr[st], rate[st], n = float(t), r, n + k
+        return thr, rate, n
+
+    def unmatched_rate(self, t_on) -> float:
+        """Pooled over the stations in use; t_on is one threshold or one per station."""
         def one(a):
             (station, seg, _), z = a
-            return unscreened.count(seg, self.trig(z, t_on)) if self._use(station) else None
+            return unscreened.count(seg, self.trig(z, at(t_on, station))) if self._use(station) else None
 
         with ThreadPoolExecutor(WORKERS) as pool:
             rows = [r for r in pool.map(one, zip(self.data.days, self.z_days)) if r is not None]
         return sum(r["elsewhere"] for r in rows) / sum(r["hours"] for r in rows)
 
-    def recall(self, t_on: float) -> dict:
+    def recall(self, t_on) -> dict:
         def one(a):
             (station, m, _), z = a
-            return self.trig(z, t_on) if self._use(station) else None
+            return self.trig(z, at(t_on, station)) if self._use(station) else None
 
         with ThreadPoolExecutor(WORKERS) as pool:
             found = list(pool.map(one, zip(self.data.events, self.z_events)))
@@ -215,10 +246,10 @@ class Candidate:
                     delay_median=float(np.median(delays)) if len(delays) else float("nan"))  # fmt: skip
 
 
-def outcomes(c: Candidate, t_on: float) -> list[tuple]:
+def outcomes(c: Candidate, t_on) -> list[tuple]:
     """(station, day, event id, detected) for every scored onset, in a fixed order."""
     with ThreadPoolExecutor(WORKERS) as pool:
-        found = list(pool.map(lambda a: c.trig(a[1], t_on), zip(c.data.events, c.z_events)))
+        found = list(pool.map(lambda a: c.trig(a[1], at(t_on, a[0][0])), zip(c.data.events, c.z_events)))
     rows = []
     for (station, m, _), tr in zip(c.data.events, found):
         t = score.Tally()
@@ -245,8 +276,12 @@ def paired(a: list[tuple], b: list[tuple], seed: int = 20270101, n: int = 2000) 
 
 
 def at_rate(c: Candidate, lo: float, hi: float, target: float, integer: bool) -> dict:
-    thr, rate, n = tune.lowest_passing(c.unmatched_rate, lo, hi, target, integer=integer, tol=0.005)
-    return dict(threshold=float(thr), unmatched_per_hour=rate, evaluations=n, **c.recall(thr))
+    thr, rate, n = c.thresholds(lo, hi, target, integer)
+    return dict(thresholds=thr, station_rate=rate, unmatched_per_hour=c.unmatched_rate(thr), evaluations=n, **c.recall(thr))
+
+
+def span(thr: dict) -> str:
+    return f"{min(thr.values()):g} to {max(thr.values()):g}" if thr else "none"
 
 
 def admissible(r: dict) -> bool:
@@ -282,7 +317,7 @@ def evaluate(data: Data, log: tune.Log, p: dict, target: float, stations: set[st
     row = log.get(key)
     if row is None:
         if z_max(p) <= 2:
-            row = dict(key=key, params=p, threshold=0.0, unmatched_per_hour=0.0, macro=0.0, pooled=0.0, pick_abs=9.0, pick_median=0.0, in_coda=0.0, station_recall={})
+            row = dict(key=key, params=p, thresholds={}, unmatched_per_hour=0.0, macro=0.0, pooled=0.0, pick_abs=9.0, pick_median=0.0, in_coda=0.0, station_recall={})
         else:
             row = dict(key=key, params=p, **at_rate(Candidate(data, p, stations=stations), 0, z_max(p), target, integer=True))
         log.add(row)
@@ -293,7 +328,7 @@ def descend(data: Data, log: tune.Log, start: dict, target: float, passes: int, 
     p = dict(start)
     t0 = time.time()
     best = evaluate(data, log, p, target, stations)
-    say(f"start: threshold {best['threshold']:g}, {best['unmatched_per_hour']:.2f} unmatched/h, station-average recall {best['macro']:.4f}, pooled {best['pooled']:.4f}, pick {best['pick_abs']:.2f} s, "
+    say(f"start: thresholds {span(best['thresholds'])}, {best['unmatched_per_hour']:.2f} unmatched/h, station-average recall {best['macro']:.4f}, pooled {best['pooled']:.4f}, pick {best['pick_abs']:.2f} s, "
         f"delay {best.get('delay_median', 9.0):.2f} s, admissible {admissible(best)}")
     for sweep in range(1, passes + 1):
         changed = 0
@@ -319,7 +354,7 @@ def descend(data: Data, log: tune.Log, start: dict, target: float, passes: int, 
 
 
 def out_dir(args) -> Path:
-    d = store.data_root() / "results" / "prototype" / f"search-g{args.gain}-rate{args.target:g}"
+    d = store.data_root() / "results" / "prototype" / f"search-g{args.gain}-rate{args.target:g}-perstation"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -327,7 +362,7 @@ def out_dir(args) -> Path:
 STALTA_GRID = [
     (name, band, sta, lta)
     for name, band in (("butterworth 3-10 Hz", ("butter", 3.0, 10.0)), ("butterworth 2-10 Hz", ("butter", 2.0, 10.0)), ("chain 2.1-11 Hz", ("chain", "m")))
-    for sta, lta in ((0.5, 5.0), (1.0, 5.0), (2.0, 5.0), (0.5, 10.0), (1.0, 10.0), (2.0, 10.0), (1.0, 30.0))
+    for sta, lta in ((0.5, 5.0), (1.0, 5.0), (2.0, 5.0), (0.5, 10.0), (1.0, 10.0), (2.0, 10.0), (1.0, 30.0), (2.0, 30.0), (1.0, 60.0), (2.0, 60.0))
 ]  # fmt: skip
 
 
@@ -346,7 +381,7 @@ def cmd_stalta(args, data: Data) -> int:
                 ze, zd = list(pool.map(trace, data.events)), list(pool.map(trace, data.days))
             c = Candidate(data, traces=(ze, zd), trig=lambda z, t: trig_hold(z, t, 1, 0.0))
             row = log.add(dict(key=key, **at_rate(c, 1.02, 80.0, args.target, integer=False)))
-        print(f"{key}: threshold {row['threshold']:.3f}, {row['unmatched_per_hour']:.2f} unmatched/h, station-average recall {row['macro']:.4f}, pooled {row['pooled']:.4f}, "
+        print(f"{key}: thresholds {span(row['thresholds'])}, {row['unmatched_per_hour']:.2f} unmatched/h, station-average recall {row['macro']:.4f}, pooled {row['pooled']:.4f}, "
               f"in coda {row['in_coda']:.3f}, pick {row['pick_median']:+.2f} s, abs {row['pick_abs']:.2f} s", flush=True)  # fmt: skip
     best = max(log.rows.values(), key=lambda r: r["macro"])
     (out_dir(args) / "best-stalta.json").write_text(json.dumps(best, indent=1))
@@ -385,8 +420,8 @@ def cmd_compare(args, data: Data) -> int:
         curve.append(dict(rate=rate, prototype=a, stalta=b))
         print(f"{rate:g} unmatched/h: prototype {a['unmatched_per_hour']:.2f}/h pooled {a['pooled']:.4f} station-average {a['macro']:.4f} pick {a['pick_abs']:.2f} s delay {a['delay_median']:.2f} s | "
               f"STA/LTA {b['unmatched_per_hour']:.2f}/h pooled {b['pooled']:.4f} station-average {b['macro']:.4f} pick {b['pick_abs']:.2f} s delay {b['delay_median']:.2f} s", flush=True)  # fmt: skip
-    at = next(c for c in curve if c["rate"] == args.target)
-    d = paired(outcomes(cp, at["prototype"]["threshold"]), outcomes(cs, at["stalta"]["threshold"]))
+    here = next(c for c in curve if c["rate"] == args.target)
+    d = paired(outcomes(cp, here["prototype"]["thresholds"]), outcomes(cs, here["stalta"]["thresholds"]))
     lo, hi = d["interval90"]
     verdict = "ahead" if lo > 0 else "equivalent" if -MARGIN < lo and hi < MARGIN else "behind" if hi < 0 else "undecided"
     print(f"at {args.target:g}/h, prototype - STA/LTA: {d['difference']:+.4f}, 90% interval {lo:+.4f} to {hi:+.4f}, 95% {d['interval95'][0]:+.4f} to {d['interval95'][1]:+.4f} "
@@ -401,7 +436,7 @@ def cmd_search(args, data: Data) -> int:
     best = descend(data, log, STARTS[args.start], args.target, args.passes, say=lambda s: print(s, flush=True))
     (out_dir(args) / f"best-prototype-{args.start}.json").write_text(json.dumps(best, indent=1))
     print(f"best: station-average recall {best['macro']:.4f}, pooled {best['pooled']:.4f}, in coda {best['in_coda']:.3f}, pick {best['pick_median']:+.2f} s abs {best['pick_abs']:.2f} s, "
-          f"{best['unmatched_per_hour']:.2f} unmatched/h at threshold {best['threshold']:g}; per station {best['station_recall']}; constants {best['params']}", flush=True)  # fmt: skip
+          f"{best['unmatched_per_hour']:.2f} unmatched/h at thresholds {best['thresholds']}; per station {best['station_recall']}; constants {best['params']}", flush=True)  # fmt: skip
     return 0
 
 
@@ -413,11 +448,9 @@ def cmd_loso(args, data: Data) -> int:
         rest = set(stations) - {left}
         log = tune.Log(out_dir(args) / f"loso-{left}.jsonl")
         best = descend(data, log, start, args.target, args.passes, stations=rest, say=lambda s, left=left: print(f"[without {left}] {s}", flush=True))
-        c = Candidate(data, best["params"], stations={left})
-        held = c.recall(best["threshold"])
-        rate = c.unmatched_rate(best["threshold"])
-        rows.append(dict(station=left, fitted_macro=best["macro"], held_out_recall=held["pooled"], held_out_unmatched_per_hour=rate, params=best["params"], threshold=best["threshold"]))
-        print(f"left out {left}: recall on it {held['pooled']:.4f} at {rate:.2f} unmatched/h (threshold from the other seven; their average {best['macro']:.4f})", flush=True)
+        held = at_rate(Candidate(data, best["params"], stations={left}), 0, z_max(best["params"]), args.target, integer=True)
+        rows.append(dict(station=left, fitted_macro=best["macro"], held_out_recall=held["pooled"], held_out_unmatched_per_hour=held["unmatched_per_hour"], params=best["params"], threshold=held["thresholds"][left]))
+        print(f"left out {left}: recall on it {held['pooled']:.4f} at {held['unmatched_per_hour']:.2f} unmatched/h (constants from the other seven, threshold from its own whole days; their average {best['macro']:.4f})", flush=True)
     (out_dir(args) / "loso.json").write_text(json.dumps(rows, indent=1))
     print(f"average held-out recall {np.mean([r['held_out_recall'] for r in rows]):.4f}", flush=True)
     return 0
@@ -434,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     data = Data(args.gain)
     print(f"search part, gain {args.gain}: {len(data.events)} event segments, {len(data.days)} whole days ({data.day_hours:.0f} h); "
-          f"target {args.target:g} unmatched triggers per hour", flush=True)  # fmt: skip
+          f"target {args.target:g} unmatched triggers per hour on each station", flush=True)  # fmt: skip
     rc = dict(stalta=cmd_stalta, search=cmd_search, loso=cmd_loso, compare=cmd_compare)[args.cmd](args, data)
     with (out_dir(args) / "provenance.jsonl").open("a") as f:
         f.write(json.dumps(dict(when=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), argv=sys.argv, commit=store.git_commit(),
