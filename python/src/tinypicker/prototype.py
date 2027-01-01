@@ -125,12 +125,15 @@ def trig_accum(z: np.ndarray, t_on: float, level: float) -> list[score.Trigger]:
 
 
 class Data:
-    """The search part's event segments and whole days at one gain."""
+    """One part's event segments and whole days at one gain. The prototype
+    reads the search part only; tinypicker.verdict reads the validation part
+    through this class for the one-time look."""
 
-    def __init__(self, gain: int, noise: float = segments.NOISE_WHITE, leave_out: str | None = None, only: str | None = None):
-        ds = engine.Dataset("search", gain, noise)
-        days = unscreened.Days("search", gain, noise)
-        self.gain = gain
+    def __init__(self, gain: int, noise: float = segments.NOISE_WHITE, leave_out: str | None = None, only: str | None = None, part: str = "search"):
+        ds = engine.Dataset(part, gain, noise)
+        days = unscreened.Days(part, gain, noise)
+        self.gain, self.noise, self.part, self.ds = gain, noise, part, ds
+        self.day_stems, self.day_cache = [path.stem for _, _, path in days.days], days.cache
         self.events = [(sd.station, m, x) for sd in ds.stations for m, x in zip(sd.event_meta, sd.event_samples)]
         self.days = [(seg.station, seg, x) for seg, x, _ in days.days]
         self.day_hours = sum((seg.seconds - store.LEAD_S) / 3600.0 for _, seg, _ in self.days)

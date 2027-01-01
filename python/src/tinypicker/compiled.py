@@ -63,17 +63,24 @@ def z_max(p: dict) -> int:
     return p["clip"] * (p["w_lo"] + p["w_hi"] + p["w_pair"])
 
 
+def station_index(data) -> tuple[list[str], dict]:
+    """The stations that have whole days, and for each the positions of its
+    whole days and of its event segments in the data."""
+    stations = sorted({s for s, _, _ in data.days})
+    return stations, {w: {st: [k for k, it in enumerate(items) if it[0] == st] for st in stations}
+                      for w, items in (("days", data.days), ("events", data.events))}  # fmt: skip
+
+
 class Files:
     """Each station's whole days and event segments, written once in the
-    trigger tool's input format."""
+    trigger tool's input format. The number of segments is in the file name,
+    so a part whose whole-day sample has grown is written again."""
 
     def __init__(self, data: prototype.Data):
         self.data = data
-        self.dir = store.data_root() / "cache" / f"compiled-search-g{data.gain}"
+        self.dir = store.data_root() / "cache" / f"compiled-{getattr(data, 'part', 'search')}-g{data.gain}-n{getattr(data, 'noise', segments.NOISE_WHITE):g}"
         self.dir.mkdir(parents=True, exist_ok=True)
-        self.stations = sorted({s for s, _, _ in data.days})
-        self.index = {w: {st: [k for k, it in enumerate(items) if it[0] == st] for st in self.stations}
-                      for w, items in (("days", data.days), ("events", data.events))}  # fmt: skip
+        self.stations, self.index = station_index(data)
         for which, items in (("days", data.days), ("events", data.events)):
             for st in self.stations:
                 path = self.path(st, which)
@@ -86,7 +93,7 @@ class Files:
                     tmp.replace(path)
 
     def path(self, station: str, which: str) -> Path:
-        return self.dir / f"{station}-{which}.bin"
+        return self.dir / f"{station}-{which}-{len(self.index[which][station])}.bin"
 
 
 def run_tool(tool: Path, path: Path, t_on: int, n_segments: int) -> tuple[list[list[score.Trigger]], float]:
@@ -102,49 +109,72 @@ def run_tool(tool: Path, path: Path, t_on: int, n_segments: int) -> tuple[list[l
     return out, busy
 
 
-class Candidate:
-    """One constants set, compiled; thresholds are tried on it. The interface
-    is that of prototype.Candidate where the two are compared."""
+class PerStation:
+    """A detector with one threshold per station (docs/05-evaluation.md,
+    "Second attempt"): the lowest whose rate of unmatched triggers on that
+    station's own whole days is at or below the target. A subclass gives
+    `station_rate` and `station_events`, and the range the threshold is
+    searched in (`lo`, `hi`, `integer`)."""
 
-    def __init__(self, files: Files, p: dict):
-        self.files, self.data, self.p = files, files.data, p
-        self.tool = detect.build(constants_from(p))
-        self.lo, self.hi = p["delta"], min(255, max(z_max(p) + 1, p["delta"] + 1))
+    integer, tol = True, 0.02
+    lo: float
+    hi: float
 
-    def station_rate(self, station: str, t_on: float) -> float:
-        idx = self.files.index["days"][station]
-        trig, busy = run_tool(self.tool, self.files.path(station, "days"), int(t_on), len(idx))
-        total = sum(len(self.data.days[k][2]) for k in idx)
-        if busy > LATCHED * total:
-            return float("inf")
-        rows = [unscreened.count(self.data.days[k][1], tr) for k, tr in zip(idx, trig)]
-        return sum(r["elsewhere"] for r in rows) / sum(r["hours"] for r in rows)
+    def __init__(self, data):
+        self.data = data
+        self.stations, self.index = station_index(data)
+        self.tried: dict[str, list] = {}
+        self._found: dict[tuple, list] = {}
+
+    def station_rate(self, station: str, threshold: float) -> float:
+        """Unmatched triggers per hour on the station's whole days."""
+        raise NotImplementedError
+
+    def station_events(self, station: str, threshold: float) -> list[list[score.Trigger]]:
+        """Triggers of each of the station's event segments, in the data's order."""
+        raise NotImplementedError
 
     def thresholds(self, target: float) -> tuple[dict, dict, int]:
+        """(thresholds, their rates, evaluations). Every rate tried on the way
+        is kept in `tried`, so that a rate that does not fall as the threshold
+        rises can be seen."""
+        cast = int if self.integer else float
+
         def one(st):
-            return tune.lowest_passing(lambda v: self.station_rate(st, v), self.lo, self.hi, target, integer=True)
+            seen = []
+
+            def fa(v):
+                seen.append((float(v), self.station_rate(st, v)))
+                return seen[-1][1]
+
+            return (*tune.lowest_passing(fa, self.lo, self.hi, target, integer=self.integer, tol=self.tol), seen)
 
         with ThreadPoolExecutor(WORKERS) as pool:
-            got = list(pool.map(one, self.files.stations))
-        return ({st: int(g[0]) for st, g in zip(self.files.stations, got)}, {st: g[1] for st, g in zip(self.files.stations, got)}, sum(g[2] for g in got))
+            got = list(pool.map(one, self.stations))
+        self.tried = {st: g[3] for st, g in zip(self.stations, got)}
+        return ({st: cast(g[0]) for st, g in zip(self.stations, got)}, {st: g[1] for st, g in zip(self.stations, got)}, sum(g[2] for g in got))
 
     def event_triggers(self, thr: dict) -> list[list[score.Trigger]]:
         """Triggers of every event segment, in the order of data.events."""
-        def one(st):
-            idx = self.files.index["events"][st]
-            return idx, run_tool(self.tool, self.files.path(st, "events"), thr[st], len(idx))[0]
+        key = tuple(sorted(thr.items()))
+        if key not in self._found:
+            found: list = [None] * len(self.data.events)
+            with ThreadPoolExecutor(WORKERS) as pool:
+                for st, trig in zip(self.stations, pool.map(lambda st: self.station_events(st, thr[st]), self.stations)):
+                    for k, tr in zip(self.index["events"][st], trig):
+                        found[k] = tr
+            self._found = {key: found}
+        return self._found[key]
 
-        found: list = [None] * len(self.data.events)
-        with ThreadPoolExecutor(WORKERS) as pool:
-            for idx, trig in pool.map(one, self.files.stations):
-                for k, tr in zip(idx, trig):
-                    found[k] = tr
-        return found
-
-    def recall(self, thr: dict) -> dict:
+    def tallies(self, thr: dict) -> dict[str, score.Tally]:
         per: dict[str, score.Tally] = {}
         for (station, m, _), tr in zip(self.data.events, self.event_triggers(thr)):
-            per.setdefault(station, score.Tally()).add(m, tr)
+            if tr is not None:
+                per.setdefault(station, score.Tally()).add(m, tr)
+        return per
+
+    def recall(self, thr: dict) -> dict:
+        per = self.tallies(thr)
         hit = sum(t.recall()[1] for t in per.values())
         n = sum(t.recall()[2] for t in per.values())
         found = [m for t in per.values() for m in t.matches if m.trigger is not None and m.onset.refined]
@@ -156,19 +186,51 @@ class Candidate:
                     pick_median=med, pick_abs=float(np.median(np.abs(errors - med))) if len(errors) else 9.0,
                     delay_median=float(np.median(delays)) if len(delays) else 9.0)  # fmt: skip
 
-    def outcomes(self, thr: dict) -> list[tuple]:
+    def rows(self, thr: dict) -> list[dict]:
+        """One row per scored onset, in a fixed order, for paired comparisons."""
         rows = []
         for (station, m, _), tr in zip(self.data.events, self.event_triggers(thr)):
+            if tr is None:
+                continue
             t = score.Tally()
             t.add(m, tr)
-            rows += [(station, int(mt.onset.p_ref // 86400), mt.onset.event_id, mt.trigger is not None) for mt in t.matches]
+            rows += [dict(station=station, day=int(mt.onset.p_ref // 86400), event_id=str(mt.onset.event_id), detected=mt.trigger is not None,
+                          refined=bool(mt.onset.refined), in_coda=bool(mt.onset.in_coda), pick_error=mt.pick_error, delay=mt.delay) for mt in t.matches]  # fmt: skip
         return rows
+
+    def outcomes(self, thr: dict) -> list[tuple]:
+        return [(r["station"], r["day"], r["event_id"], r["detected"]) for r in self.rows(thr)]
 
     def at_rate(self, target: float) -> dict:
         thr, rate, n = self.thresholds(target)
-        hours = {st: sum((self.data.days[k][1].seconds - store.LEAD_S) / 3600.0 for k in self.files.index["days"][st]) for st in thr}
+        hours = {st: sum((self.data.days[k][1].seconds - store.LEAD_S) / 3600.0 for k in self.index["days"][st]) for st in thr}
         pooled_rate = sum(rate[st] * hours[st] for st in thr) / sum(hours.values())
-        return dict(thresholds=thr, station_rate=rate, unmatched_per_hour=pooled_rate, evaluations=n, **self.recall(thr))
+        return dict(thresholds=thr, station_rate=rate, unmatched_per_hour=pooled_rate, evaluations=n, tried=self.tried, **self.recall(thr))
+
+
+class Candidate(PerStation):
+    """One constants set, compiled; thresholds are tried on it."""
+
+    def __init__(self, files: Files, p: dict):
+        super().__init__(files.data)
+        self.files, self.p = files, p
+        self.tool = detect.build(constants_from(p))
+        self.lo, self.hi = p["delta"], min(255, max(z_max(p) + 1, p["delta"] + 1))
+
+    def station_rate(self, station: str, t_on: float) -> float:
+        """A threshold at which the trigger is in an event for more than
+        LATCHED of the time is refused (infinite rate)."""
+        idx = self.index["days"][station]
+        trig, busy = run_tool(self.tool, self.files.path(station, "days"), int(t_on), len(idx))
+        total = sum(len(self.data.days[k][2]) for k in idx)
+        if busy > LATCHED * total:
+            return float("inf")
+        rows = [unscreened.count(self.data.days[k][1], tr) for k, tr in zip(idx, trig)]
+        return sum(r["elsewhere"] for r in rows) / sum(r["hours"] for r in rows)
+
+    def station_events(self, station: str, t_on: float) -> list[list[score.Trigger]]:
+        idx = self.index["events"][station]
+        return run_tool(self.tool, self.files.path(station, "events"), int(t_on), len(idx))[0] if idx else []
 
 
 def admissible(r: dict, target: float) -> bool:
