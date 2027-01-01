@@ -1,7 +1,9 @@
 # 03 · Firmware
 
-Status: draft, 2027-01-01. Nothing here is implemented or measured. Byte and
-cycle counts are estimates. Items marked **(verify)** have not been checked;
+Status: 2027-01-01. The processing code exists and is measured (*Memory
+budget*). The product firmware around it (converter, serial output, main
+loop) does not exist, and its byte counts are estimates. Items marked
+**(verify)** have not been checked;
 most of them need the MSP430x2xx Family User's Guide (SLAU144), which has not
 been read yet. The datasheet (SLAS491I) and the eZ430-F2013 user guide
 (SLAU176) were read on 2027-01-01.
@@ -117,7 +119,7 @@ timer interrupt (while a byte is being sent): load next bit
   main loop. That keeps the interrupt routines short and the stack shallow,
   which matters with 128 bytes of RAM.
 - **Timing.** A sample arrives every 10.24 ms. Front end and decision
-  together were measured at about 3.55 ms at 1 MHz (`01-front-end.md`). Conversions keep arriving during processing; their
+  together were measured at about 3.75 ms at 1 MHz (*Memory budget*). Conversions keep arriving during processing; their
   interrupt only adds to the sum.
 - **Overrun.** If a new sample is complete before the previous one has been
   processed, a counter is incremented and reported in the status. It should
@@ -130,57 +132,77 @@ timer interrupt (while a byte is being sent): load next bit
 
 ## Memory budget
 
-Measured on 2027-01-01 with the skeletons and the test build (`make skel`,
-`python/tests/test_sim.py`), four bands, default constants.
+Figures are measured in `mspdebug`'s simulator unless marked as estimates.
+State on 2027-01-01, after the savings below were applied.
 
-**RAM, 128 bytes. It does not fit as the code stands.**
+**RAM, 128 bytes.**
 
 | | bytes | |
 |---|---:|---|
-| front end | 55 | measured |
+| front end | 47 | measured |
 | decision | 10 | measured |
-| start-up and C library variables | about 10 | measured; removable with a minimal start-up |
 | conversion sum, count, sample, flags | 9 | estimate |
 | serial: bytes being sent, bit count, interval counter | 4 | estimate |
-| **static total** | **about 88**, 78 without the start-up variables | |
-| left for the stack | 40 to 50 | |
-| stack the processing needs | about 40 | measured: 54 to 56 in the test build, whose own main loop takes 14 |
-| stack for the main loop and one interrupt | about 14 | estimate |
+| **static total** | **about 70** | |
+| stack, processing with a small main loop | 40 | measured |
+| stack, one interrupt on top | about 10 | estimate |
+| **together** | **about 120 of 128** | |
 
-- **The test build already overflows.** With the chip's memory map it has 76
-  bytes of variables and needs 54 bytes of stack: 130 of 128. The stack ran
-  into the variables and the checksum came out wrong. With the stack moved
-  to memory only the simulator has, the same code gives the reference's
-  checksum, so the arithmetic is right and the memory is what fails.
-- **The product is a few bytes over by this count**: about 78 static plus
-  about 54 of stack.
-- **Five bands do not fit at all**: 90 bytes static and 62 of stack.
-- **Ways to recover bytes, not yet tried:** 16-bit short envelopes (8 bytes
-  static, and fewer cycles); a minimal start-up (about 10 bytes static);
-  restructuring the front-end step so its frame is smaller than 24 bytes;
-  dropping the stored score from the product (2 bytes); a one-byte release
-  counter if the release time allows.
-- **The budget gate** (code, static RAM and stack limits enforced by the
-  build) is not written yet. This measurement is what it has to enforce.
+That leaves about 8 bytes. It is enough to build on and not enough to be
+careless with: the two estimated rows are a fifth of the total.
+
+**How it got there.** The first measurement, of the code as first written,
+gave about 132 of 128. The test build, with 10 more bytes of its own
+variables, overflowed in the simulator: its stack ran into its variables and
+the checksum came out wrong, while the same code with the stack placed
+elsewhere matched the reference. Candidate savings were then measured one at
+a time:
+
+| change | code | static | stack | cycles per sample | changes results | |
+|---|---:|---:|---:|---:|---|---|
+| per-band work in its own function | −10 | 0 | −6 | 0 | no | applied |
+| own minimal start-up (`tp_start.c`) | −84 | 0 | 0 | 0 | no | applied |
+| 16-bit short envelope | −56 | −8 | 0 | −200 | yes | applied, as arithmetic version 2 |
+| front end compiled for speed (`-O2`) | +184 | 0 | −6 | −990 | no | not applied; available if time runs short |
+| link-time optimisation | +56 | 0 | +12 | −490 | no | rejected |
+| more registers treated as scratch | +24 to +86 | 0 | +2 to +4 | +110 to +230 | no | rejected |
+
+A fifth band was dropped at the same time: it needed 90 bytes of variables
+and 62 of stack.
+
+An earlier version of this section listed about 10 bytes of start-up and C
+library variables. There are none; the symbols counted were labels.
 
 **Flash, 2,048 bytes including the 32-byte interrupt vector table.**
 
 | | bytes | |
 |---|---:|---|
-| front end and logarithm | about 650 | measured (estimate 640) |
-| decision, states, whole-trigger step | about 460 | measured (estimate 300) |
-| start-up and compiler support routines | about 230 | measured; partly removable |
+| processing: front end, decision, start-up, skeleton loop | 1,334 | measured |
 | converter set-up and interrupt | 100 | estimate |
 | serial transmit | 130 | estimate |
 | outputs, watchdog, main loop | 100 | estimate |
 | vector table | 32 | |
 | **total** | **about 1,700** | |
 
-The image with front end and decision is 1,350 bytes today. Flash holds, with
-less room than first estimated.
+**Time.** About 3,750 clock cycles per sample for front end and decision, of
+10,240 available at 1 MHz.
 
-**Time.** About 3,550 clock cycles per sample for front end and decision, of
-10,240 available at 1 MHz (`01-front-end.md`).
+**The budget gate.** `make check` builds the measurement skeleton
+(`firmware/skel_picker.c`: the processing code and a loop, no peripherals),
+runs it in the simulator and fails when a limit is exceeded or when the image
+has initialised data, which the minimal start-up does not support.
+
+| | limit | measured | what the limit leaves for the rest |
+|---|---:|---:|---|
+| code | 1,400 | 1,334 | 648 bytes for peripherals and the vector table, estimated at 362 |
+| static RAM | 60 | 58 | with 13 for the peripherals: 73 |
+| stack | 42 | 40 | 128 − 73 − 42 = 13 for an interrupt, estimated at 10 |
+| cycles per sample | 5,000 | 3,743 | half a sample period |
+
+These limits are for the processing code alone. When the product firmware
+exists, the gate moves to it, with limits for the whole image. The stack
+limit of 40 bytes for the whole image agreed earlier is not reachable: the
+processing alone needs 40.
 
 ## Build
 
@@ -190,11 +212,15 @@ less room than first estimated.
 - **No C library calls.** The firmware uses no library function. The start-up
   code that clears and initialises memory is kept; whether the compiler's
   helper routines for 32-bit shifts are pulled in is checked in the map file.
-- **One Makefile**, three targets:
-  - `make host`: the replay harness on the desktop, with the same sources;
-  - `make fw`: the firmware image;
-  - `make check`: the budget gate, which fails when code exceeds 1,900 bytes,
-    static RAM exceeds 76 bytes, or the stack estimate exceeds its limit.
+- **One Makefile**:
+  - `make host`: the replay tools on the desktop, with the same sources;
+  - `make check`: the budget gate (*Memory budget* above);
+  - `make test`: the Python tests, which build what they need;
+  - the product firmware image does not exist yet.
+- **Own start-up.** The images are linked without the compiler's start-up
+  files. `firmware/tp_start.c` sets the stack, clears the variables and runs
+  main. It does not copy initialised data, so no variable may have a non-zero
+  initial value; the gate checks this.
 - **Flashing and debugging.** `mspdebug uif -d /dev/ttyUSB0` with the eZ430
   stick. The user must be in group `uucp` to open that device. Connecting to
   the stick has not been tried yet for that reason.
@@ -240,6 +266,8 @@ How the golden vectors reach the chip or its simulator is the subject of
 
 Fixed by the user on 2027-01-01:
 
-1. Stack limit for the budget gate: 40 bytes.
+1. Stack limit for the budget gate: 40 bytes. (Superseded on 2027-01-01 by
+   the measured limits in *Memory budget*; 40 bytes for the whole image is
+   not reachable.)
 2. No crystal. Nothing in the design needs one.
 3. Serial speed: 9600 baud.

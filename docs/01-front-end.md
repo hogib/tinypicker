@@ -1,11 +1,14 @@
 # 01 · Front end
 
-Status: draft, 2027-01-01. Nothing here is implemented or measured. Cycle
-counts and byte counts are estimates until the code is compiled for the chip.
+Status: 2027-01-01. Implemented in Python (`python/src/tinypicker/front.py`)
+and C (`firmware/tp_front.c`), which agree on the desktop and in the
+simulated chip. Sizes and cycle counts are measured. No constant is tuned and
+no waveform has been processed; the sections before *Exact definition*
+describe the design as first drafted, with later changes noted in place.
 
 The front end turns the vertical samples into a few numbers per band that the
 decision stage (`02-decision.md`) reads. It is integer from the start, uses no
-multiplication and no division, and keeps all its state in about 50 bytes.
+multiplication and no division, and keeps all its state in 47 bytes.
 
 ## What the chip gives us
 
@@ -80,9 +83,10 @@ is `-ln(1 - 2^-k) · fs / 2π`: 11.0, 4.6, 2.1 and 1.0 Hz for k = 1 to 4 at
   them. Whether four leaky bands carry enough is what the evaluation tests.
 - **The top band is wide.** bandsnet's diagnostics found that most missed
   onsets were high-frequency arrivals under low-frequency coda. One band from
-  11 to 50 Hz may be too coarse for that. A fifth smoother with coefficient
-  3/4 (`y += in - y - ((in - y) >> 2)`, corner 22 Hz) would split it, at 12
-  more bytes. This is a variant for the search, not part of the default.
+  11 to 50 Hz may be too coarse for that. A fifth band, splitting it at 22 Hz,
+  was implemented and then dropped on 2027-01-01: it needs 90 bytes of
+  variables and 62 of stack, which the chip's 128 bytes of RAM cannot hold
+  (`03-firmware.md`).
 
 ### Envelopes
 
@@ -128,8 +132,9 @@ both envelopes are converted to a base-2 logarithm and subtracted.
 |---|---|---|
 | sample `x` | 16-bit signed | the converter's word |
 | smoother `y_k` | 32-bit, value × 2^k | without the extra bits the filter stops following changes smaller than 2^k counts |
-| band `b`, rectified `a` | 16-bit, saturating | a difference of two 16-bit values can need 17 bits; saturation is counted |
-| short envelope `S` | 32-bit, value × 2^s | as for the smoothers |
+| band `b` | 16-bit, saturating | a difference of two 16-bit values can need 17 bits |
+| rectified `a` | 16-bit, capped at `2^(16-s) - 1` | so that the short envelope fits in 16 bits |
+| short envelope `S` | 16-bit unsigned, value × 2^s | the rectified value is capped so that this fits; see *Rectified value* |
 | long envelope `L` | 32-bit, value × 2^l | as for the smoothers |
 | `lev`, `rat` | 8-bit signed | 1/8 octave steps |
 
@@ -142,51 +147,36 @@ the code states the assumption and a test checks it (`04-bit-exactness.md`).
 | | bytes |
 |---|---:|
 | 4 smoothers × 4 | 16 |
-| 4 short envelopes × 4 | 16 |
+| 4 short envelopes × 2 | 8 |
 | 4 long envelopes × 4 | 16 |
 | 4 ratios (levels are recomputed when needed) | 4 |
-| band counter, flags | 2 |
-| **front end** | **54** |
-
-That leaves 74 bytes for the decision stage, the serial output and the stack.
-It is enough only if the interrupt routine calls nothing deep. If it is not
-enough, the short envelopes can drop to 16 bits by limiting `a` to 10 bits,
-saving 8 bytes at the cost of earlier saturation.
+| sample counter, band index | 3 |
+| **front end** | **47** |
 
 ## Processing cost
 
-Measured on 2027-01-01 in `mspdebug`'s simulator (`msp430-elf-gcc` 15.2 at
-`-Os`, default constants, alternating loud and quiet input):
+Measured in `mspdebug`'s simulator with `make check` (2027-01-01,
+`msp430-elf-gcc` 15.2 at `-Os`, default constants), for front end and
+decision together: about 3,750 clock cycles per sample, of 10,240 in a sample
+period at a 1 MHz CPU clock.
 
-| | measured | estimate before |
-|---|---:|---:|
-| clock cycles per sample, front end and decision together | about 3,550 | under 2,000 for the front end |
-| code, front-end functions | about 650 bytes | 640 bytes |
-| static RAM, front end | 55 bytes | 54 bytes |
-| stack frame of the front-end step | 24 bytes | not estimated |
-
-- **The cycle estimate was too low.** At a 1 MHz CPU clock a sample period is
-  10,240 cycles, so the processing takes about 35% of it. It fits, with about
-  6,500 cycles left for the converter interrupts and the serial output.
-- **An earlier figure of 4,750 for the front end alone was inflated.** The
-  first skeleton read every band's level on every sample, four extra
-  logarithms that the real code does not take. The figure above is from the
-  skeleton that runs the front end and the decision as the product will.
-- **Why it is still more than estimated.** The CPU shifts one bit per
-  instruction and a 32-bit shift is a library loop (`__mspabi_sral`). The
-  front end makes twelve such shifts per sample, by up to 11 or 12 bits.
-- **RAM, not time or flash, is the limit that does not hold.** See
-  `03-firmware.md`, *Memory budget*.
+- **The first estimate, under 2,000 for the front end, was too low.** The CPU
+  shifts one bit per instruction and a 32-bit shift is a library loop
+  (`__mspabi_sral`). The front end makes twelve such shifts per sample (two per
+  smoother, one per long envelope), by up to 11 or 12 bits, and four 16-bit
+  ones for the short envelopes.
+- **Compiling the front end for speed** cuts about 1,000 cycles for 184 bytes
+  of flash. Not applied; it is there if time runs short.
+- **Code and RAM** are in `03-firmware.md`, *Memory budget*.
 
 ## What is fixed and what is searched
 
 | fixed by this design | searched on development data |
 |---|---|
-| one-pole smoothers with power-of-two coefficients | number of bands (4, or 5 with the 22 Hz split) |
-| | baseline floor |
-| bands as differences of neighbours | short-envelope shift `s` (4 to 7) |
-| rectification, not squaring | long-envelope shift `l` (8 to 12) |
-| logarithm in 1/8 octave steps | whether the long envelope is held or only slowed during an event |
+| one-pole smoothers with power-of-two coefficients, four bands | short-envelope shift `s` (4 to 7) |
+| bands as differences of neighbours | long-envelope shift `l` (8 to 12) |
+| rectification, not squaring | whether the long envelope is held or only slowed during an event |
+| logarithm in 1/8 octave steps | baseline floor |
 | vertical component only | |
 
 The search over these few structural choices runs together with the search
@@ -209,23 +199,23 @@ output for every input sample.
 ## Exact definition
 
 This section is the specification the Python reference and the C implement.
-`>>` rounds toward minus infinity. `nb` is the number of bands (4, or 5).
-Arithmetic version: 1.
+`>>` rounds toward minus infinity. `nb` is the number of bands, 4.
+Arithmetic version: 2 (version 1 had a 32-bit short envelope without the cap,
+and an optional fifth band).
 
-**State.** Smoothers `Y[k]`, short envelopes `S[j]`, long envelopes `L[j]`,
-all 32-bit signed and stored scaled (below); ratios `rat[j]`, 8-bit signed;
-a sample counter `n` and a band index `r`; all zero at start.
+**State.** Smoothers `Y[k]` and long envelopes `L[j]`, 32-bit signed; short
+envelopes `S[j]`, 16-bit unsigned; all stored scaled (below); ratios
+`rat[j]`, 8-bit signed; a sample counter `n` and a band index `r`; all zero
+at start.
 
 **Per sample `x`** (16-bit signed), with the hold flag from the previous
 sample's decision:
 
-1. Smoothers. For shift `k`, `Y[k]` holds the smoother's value times `2^k`:
-   `Y[k] = Y[k] - (Y[k] >> k) + x`, and its value is `y[k] = Y[k] >> k`.
-   With four bands the shifts are 1, 2, 3, 4. With five bands a first
-   smoother with coefficient 3/4 is added, held times 4:
-   `Y = (Y >> 2) + 3*x`, value `Y >> 2`.
-2. Bands. With `y[-1] = x`, `b[j] = sat16(y[j-1] - y[j])` for `j = 0 .. nb-1`,
-   and `a[j] = abs(b[j])`, with 32767 for -32768.
+1. Smoothers, with shifts `k` = 1, 2, 3, 4. `Y[k]` holds the smoother's value
+   times `2^k`: `Y[k] = Y[k] - (Y[k] >> k) + x`, and its value is
+   `y[k] = Y[k] >> k`.
+2. Bands. With `y[0] = x`, `b[j] = sat16(y[j] - y[j+1])` for `j = 0 .. 3`.
+   Rectified value: `a[j] = min(abs(b[j]), 2^(16-s) - 1)`.
 3. Short envelope, held times `2^s`: `S[j] = S[j] - (S[j] >> s) + a[j]`.
 4. Long envelope, held times `2^l`. When the hold flag is clear:
    `L[j] = L[j] - (L[j] >> l) + a[j]`. When it is set: no change in *hold*
@@ -246,10 +236,19 @@ the precision below one count.
 **Level.** `lev[j] = log2q(S[j]) - 8*s`, computed from the current `S[j]`
 whenever it is needed. It is not stored.
 
-**Ranges.** `|Y[k]| < 2^(16+k)`, `0 <= S[j] < 2^(15+s)`,
-`0 <= L[j] < 2^(15+l)`; with `s <= 7` and `l <= 12` all fit in 32 bits.
-`lev` lies in -56 .. 119. The reference checks every one of these on every
-update.
+**Ranges.** `|Y[k]| < 2^(16+k)`, `0 <= S[j] < 2^16`,
+`0 <= L[j] < 2^(16-s+l)`; all fit their types for `s` from 4 to 7 and `l`
+from 8 to 12. `lev` lies in `-8*s .. 127 - 8*s`, at most -32 .. 95. The
+reference checks every one of these on every update.
+
+**Rectified value.** The cap `2^(16-s) - 1` is what lets the short envelope
+live in 16 bits: 4,095 counts for `s = 4`, 2,047 for `s = 5`, 1,023 for
+`s = 6`, 511 for `s = 7`. A band larger than the cap reads as the cap. The
+same capped value feeds both envelopes, so the ratio compares like with
+like. The cost is that the strong gate cannot tell levels above the cap
+apart; a signal that large is at least "strong" by any level set below it,
+and a sample at the converter's limit is strong regardless. Adopted on
+2027-01-01 to save 8 bytes of RAM (`03-firmware.md`).
 
 ## Risks
 
@@ -268,8 +267,8 @@ update.
 
 Fixed by the user on 2027-01-01:
 
-1. Four bands by default. The five-band variant with the 22 Hz split stays in
-   the search.
+1. Four bands. (The five-band variant was dropped on 2027-01-01: it does
+   not fit in RAM.)
 2. No medium-length envelope. The "rise over the last few seconds" that
    bandsnet's rule used is covered by trying `l = 8` (2.5 s) for the long
    envelope.

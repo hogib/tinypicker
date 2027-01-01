@@ -96,8 +96,8 @@ CASES = {
     "slow": Constants(**FAST, hold_mode="slow"),
     "all-weights": Constants(**FAST, weights=(1, -1, 2, -2, 4, -4, 1), clip=127, t_on=40, t_off=-20),
     "negative-thresholds": Constants(**FAST, weights=(-4, 0, 0, 0, 0, 0, -1), t_on=-10, t_off=-100),
-    "five": Constants(**FAST, bands=5, weights=(0, 0, 0, 0, 0, 1, 1, 1, 1), strong_level=(None, None, 55, None, 65)),
-    "five-all-weights": Constants(**FAST, bands=5, weights=(4, -4, 2, -2, 1, -1, 4, 2, 1), strong_level=(None,) * 5, clip=100, t_on=60, t_off=0),
+    "capped": Constants(**FAST, s=7, strong_level=(None, 40, None, 50)),
+    "short": Constants(**FAST, s=4, weights=(4, -4, 2, -2, 1, -1, 4), clip=100, t_on=60, t_off=0),
 }
 
 
@@ -121,7 +121,7 @@ def test_the_sequence_exercises_every_state(tmp_path):
 def test_c_picker_matches_reference_for_random_constants(tmp_path):
     rng = random.Random(20270102)
     for k in range(10):
-        bands = rng.choice((4, 5))
+        bands = 4
         t_on = rng.randint(-20, 120)
         c = Constants(
             bands=bands,
@@ -137,7 +137,7 @@ def test_c_picker_matches_reference_for_random_constants(tmp_path):
             release=rng.randint(1, 400),
             refractory=rng.randint(0, 600),
             strong_window=rng.randint(0, 400),
-            strong_level=tuple(rng.choice((None, rng.randint(-56, 119))) for _ in range(bands)),
+            strong_level=tuple(rng.choice((None, rng.randint(-32, 71))) for _ in range(bands)),
         )
         sub = tmp_path / str(k)
         sub.mkdir()

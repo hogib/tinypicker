@@ -94,8 +94,9 @@ def test_constants_round_trip_and_validation(tmp_path):
     with pytest.raises(ValueError):
         Constants(weights=(0, 0, 0, 0, 3, 1, 1))
     with pytest.raises(ValueError):
-        Constants(bands=5)  # needs 9 weights and 5 strong levels
-    Constants(bands=5, weights=(0,) * 9, strong_level=(None,) * 5)
+        Constants(bands=5, weights=(0,) * 9, strong_level=(None,) * 5)  # does not fit in the chip's RAM
+    with pytest.raises(ValueError):
+        Constants(s=7, strong_level=(None, 80, None, None))  # above the range of a level for s = 7
 
 
 # --- front end ----------------------------------------------------------------
@@ -111,7 +112,7 @@ def test_constant_input_cancels_in_every_band(level):
     assert o.state == IDLE
 
 
-@pytest.mark.parametrize("bands", [4, 5])
+@pytest.mark.parametrize("bands", [4])
 @pytest.mark.parametrize("hold_mode", ["hold", "slow"])
 def test_extreme_inputs_stay_in_range(bands, hold_mode):
     """Full-scale steps, alternation and noise never leave a declared range."""
@@ -195,7 +196,7 @@ def test_strong_gate_needs_a_level_and_the_window():
     outs = burst_run(gated)[1]
     assert STRONG in {o.state for o in outs}
     # the same level, but the window has closed before the level is reached
-    late = dataclasses.replace(gated, strong_window=0, strong_level=(None, 119, None, None))
+    late = dataclasses.replace(gated, strong_window=0, strong_level=(None, 87, None, None))
     assert STRONG not in {o.state for o in burst_run(late)[1]}
 
 
@@ -246,7 +247,7 @@ def test_random_constants_never_overflow():
     rng = random.Random(20270101)
     seq = noise(1500, 6) + noise(300, 0, seed=3) + [32767] * 3 + noise(1500, 7, seed=4)
     for _ in range(40):
-        bands = rng.choice((4, 5))
+        bands = 4
         t_on = rng.randint(0, 200)
         c = Constants(
             bands=bands,
@@ -262,6 +263,6 @@ def test_random_constants_never_overflow():
             release=rng.randint(1, 400),
             refractory=rng.randint(0, 600),
             strong_window=rng.randint(0, 400),
-            strong_level=tuple(rng.choice((None, rng.randint(-56, 119))) for _ in range(bands)),
+            strong_level=tuple(rng.choice((None, rng.randint(-32, 71))) for _ in range(bands)),
         )
         run(c, seq)

@@ -9,7 +9,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-ARITH_VERSION = 1
+ARITH_VERSION = 2
 WEIGHTS = (0, 1, -1, 2, -2, 4, -4)
 HOLD_MODES = ("hold", "slow")
 
@@ -17,7 +17,7 @@ HOLD_MODES = ("hold", "slow")
 @dataclass(frozen=True)
 class Constants:
     # front end (docs/01-front-end.md)
-    bands: int = 4  # 4, or 5 with the 22 Hz split
+    bands: int = 4  # fixed; a fifth band does not fit in the chip's RAM
     s: int = 5  # short-envelope shift
     l: int = 11  # long-envelope shift
     hold_mode: str = "hold"  # long envelope during an event: "hold" or "slow"
@@ -39,7 +39,7 @@ class Constants:
             if not ok:
                 raise ValueError(msg)
 
-        need(self.bands in (4, 5), "bands must be 4 or 5")
+        need(self.bands == 4, "bands must be 4")
         need(4 <= self.s <= 7, "s must be 4..7")
         need(8 <= self.l <= 12, "l must be 8..12")
         need(self.hold_mode in HOLD_MODES, f"hold_mode must be one of {HOLD_MODES}")
@@ -53,7 +53,8 @@ class Constants:
         need(0 <= self.refractory <= 65535, "refractory must be 0..65535 samples")
         need(0 <= self.strong_window <= 65535, "strong_window must be 0..65535 samples")
         need(len(self.strong_level) == self.bands, "strong_level: one entry per band")
-        need(all(a is None or -56 <= a <= 119 for a in self.strong_level), "strong_level entries must be -56..119, the range of a level")
+        top = 127 - 8 * self.s
+        need(all(a is None or -8 * self.s <= a <= top for a in self.strong_level), f"strong_level entries must be {-8 * self.s}..{top}, the range of a level for this s")
         need(self.arith_version == ARITH_VERSION, f"arith_version {self.arith_version} is not {ARITH_VERSION}")
 
     def to_json(self) -> str:

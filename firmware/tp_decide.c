@@ -17,6 +17,7 @@ _Static_assert(TP_RELEASE >= 1 && TP_RELEASE <= 65535, "release must fit the qui
 _Static_assert(TP_REFRACTORY >= 0 && TP_REFRACTORY <= 65535, "refractory must fit 16 bits");
 _Static_assert(TP_STRONG_WINDOW >= 0 && TP_STRONG_WINDOW <= 65535, "strong window must fit 16 bits");
 _Static_assert(TP_CLIP >= 0 && TP_CLIP <= 127, "clip");
+_Static_assert(TP_NB == 4, "four bands");
 
 static uint8_t  state;
 static uint8_t  run;
@@ -42,17 +43,9 @@ static int16_t lower(int16_t a, int16_t b) { return a < b ? a : b; }
 static int16_t score(void) {
     int16_t c0 = clipped(0), c1 = clipped(1), c2 = clipped(2), c3 = clipped(3);
     int16_t s;
-#if TP_NB == 5
-    int16_t c4 = clipped(4);
-    s = (int16_t)(TP_TERM(TP_W0, c0) + TP_TERM(TP_W1, c1) + TP_TERM(TP_W2, c2) + TP_TERM(TP_W3, c3) +
-                  TP_TERM(TP_W4, c4));
-    s = (int16_t)(s + TP_TERM(TP_W5, lower(c0, c1)) + TP_TERM(TP_W6, lower(c1, c2)) +
-                  TP_TERM(TP_W7, lower(c2, c3)) + TP_TERM(TP_W8, lower(c3, c4)));
-#else
     s = (int16_t)(TP_TERM(TP_W0, c0) + TP_TERM(TP_W1, c1) + TP_TERM(TP_W2, c2) + TP_TERM(TP_W3, c3));
     s = (int16_t)(s + TP_TERM(TP_W4, lower(c0, c1)) + TP_TERM(TP_W5, lower(c1, c2)) +
                   TP_TERM(TP_W6, lower(c2, c3)));
-#endif
     return s;
 }
 
@@ -63,9 +56,6 @@ static uint8_t strong_level_reached(void) {
     if (TP_A1 != TP_NO_LEVEL && (int16_t)tp_front_level(1) >= (int16_t)TP_A1) return 1;
     if (TP_A2 != TP_NO_LEVEL && (int16_t)tp_front_level(2) >= (int16_t)TP_A2) return 1;
     if (TP_A3 != TP_NO_LEVEL && (int16_t)tp_front_level(3) >= (int16_t)TP_A3) return 1;
-#if TP_NB == 5
-    if (TP_A4 != TP_NO_LEVEL && (int16_t)tp_front_level(4) >= (int16_t)TP_A4) return 1;
-#endif
     return 0;
 }
 

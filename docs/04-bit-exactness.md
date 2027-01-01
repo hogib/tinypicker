@@ -1,10 +1,11 @@
 # 04 · Bit-exactness
 
 Status: 2027-01-01. Levels 1 and 2 are implemented and pass
-(`python/tests/test_c_front.py`, `test_c_picker.py`, `test_sim.py`). Level 3,
-on the real chip, cannot run yet: the test build does not fit in the chip's
-128 bytes of RAM (`03-firmware.md`, *Memory budget*). Level 4 waits for the
-product firmware.
+(`python/tests/test_c_front.py`, `test_c_picker.py`, `test_sim.py`). Level 2
+runs the test build twice in the simulator: with the stack placed outside
+the chip's RAM, and with the chip's own memory map, where it uses 118 of 128
+bytes. Level 3, the same build on the real chip, has not been run. Level 4
+waits for the product firmware.
 
 The claim in `05-evaluation.md` is scored on the desktop. It is a claim about
 the device only if the device computes the same numbers. This document says

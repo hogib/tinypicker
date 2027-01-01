@@ -1,6 +1,8 @@
 # 02 · Decision
 
-Status: draft, 2027-01-01. Nothing here is implemented or measured. The
+Status: 2027-01-01. Implemented in Python (`python/src/tinypicker/decide.py`)
+and C (`firmware/tp_decide.c`), which agree on the desktop and in the
+simulated chip. No constant is tuned: the search has not been written. The
 choices under *Decided* were fixed by the user on 2027-01-01.
 
 The decision stage reads the front end's per-band ratios and levels
@@ -139,12 +141,12 @@ from a full run of the exact integer reference with the final constants.
 ## Exact definition
 
 This section is the specification the Python reference and the C implement.
-It runs once per sample, after the front end's step. Arithmetic version: 1.
+It runs once per sample, after the front end's step. Arithmetic version: 2.
 
-**Constants.** Clip `C`; weights `w[i]` for the `2*nb - 1` terms, each one of
+**Constants.** Clip `C`; weights `w[i]` for the 7 terms (`nb` is 4), each one of
 0, ±1, ±2, ±4; thresholds `T_on`, `T_off`; hold `H`, release `R`, refractory
 `F` and strong window `W`, all in samples; strong levels `A[j]`, each a level
-(-56 to 119, the range a level can take) or "not set".
+(within `-8*s .. 127 - 8*s`, the range a level can take) or "not set".
 
 **State.** `state` (0 idle, 1 event, 2 strong); `run`; `quiet`; `since`, the
 samples since the last trigger, starting at `F` and stopping at 65535; `age`,

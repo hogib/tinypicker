@@ -85,10 +85,6 @@ def compare(c: Constants, tmp_path: Path) -> None:
         pytest.fail(f"first difference at sample {i} (x = {seq[i]}): reference {w}, C {g}")
 
 
-def five(**kw) -> Constants:
-    return Constants(bands=5, weights=(0,) * 9, strong_level=(None,) * 5, **kw)
-
-
 CASES = {
     "defaults": Constants(),
     "slow": Constants(hold_mode="slow"),
@@ -96,8 +92,8 @@ CASES = {
     "longest": Constants(s=7, l=12, hold_mode="slow"),
     "floor-low": Constants(floor=-96, l=9),
     "floor-high": Constants(floor=40, l=9),
-    "five": five(),
-    "five-slow": five(hold_mode="slow", s=6, l=10),
+    "capped": Constants(s=7, l=10),  # the rectified value saturates at 511 counts
+    "slow-mid": Constants(hold_mode="slow", s=6, l=10),
 }
 
 
@@ -109,7 +105,7 @@ def test_c_front_matches_reference(name, tmp_path):
 def test_c_front_matches_reference_for_random_constants(tmp_path):
     rng = random.Random(20270101)
     for k in range(6):
-        bands = rng.choice((4, 5))
+        bands = 4
         c = Constants(
             bands=bands,
             s=rng.randint(4, 7),
