@@ -139,6 +139,9 @@ checksum is `s2 * 65536 + s1`.
 
    **Not yet run for arithmetic version 3**: levels 1 and 2 pass for it
    (2027-01-02), the chip has not been flashed with it.
+   Expected on the chip for version 3, from the reference on the test
+   build's 12,288 samples: `d8cc8179` with the default constants (header
+   hash `ddcc3c7525f2`), which the simulated chip reproduces.
    Run on 2027-01-01 on an eZ430-F2013 (arithmetic version 2, commit
    `c8bbb48`, constants: `l` 8, hold 10, release 50, refractory 100, strong
    window 100, slow mode, strong levels 60 and 70 on bands 1 and 3; the
