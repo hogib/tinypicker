@@ -4,8 +4,8 @@ Status: 2027-01-01. Levels 1 and 2 are implemented and pass
 (`python/tests/test_c_front.py`, `test_c_picker.py`, `test_sim.py`). Level 2
 runs the test build twice in the simulator: with the stack placed outside
 the chip's RAM, and with the chip's own memory map, where it uses 118 of 128
-bytes. Level 3, the same build on the real chip, has not been run. Level 4
-waits for the product firmware.
+bytes. Level 3, the same build on the real chip, was run once on 2027-01-01
+and passed (below). Level 4 waits for the product firmware.
 
 The claim in `05-evaluation.md` is scored on the desktop. It is a claim about
 the device only if the device computes the same numbers. This document says
@@ -136,6 +136,22 @@ checksum is `s2 * 65536 + s1`.
 3. **The same test build on the real chip.** Flashed with the stick, run, and
    the checksum read through the debugger. Done by hand before any firmware
    result is reported, and after any compiler change.
+
+   Run on 2027-01-01 on an eZ430-F2013 (arithmetic version 2, commit
+   `c8bbb48`, constants: `l` 8, hold 10, release 50, refractory 100, strong
+   window 100, slow mode, strong levels 60 and 70 on bands 1 and 3; the
+   sequence reaches all three states and one clipped sample). The chip's
+   memory held the finished flag and the checksum `0bdb1c07`, the value the
+   Python reference and the simulator give.
+
+   How it has to be done with this stick: `mspdebug uif` programs and
+   verifies the image, but waiting at a breakpoint fails after a while
+   ("comport: read error: Connection timed out", "fet: polling failed") and
+   the session ends. The program keeps running on the chip. Reconnecting
+   about two minutes later halts the chip at its reset address before any
+   code runs, so the variables of the finished run are still in RAM and can
+   be read with `md 0x0200 6`. The finished flag distinguishes a completed
+   run from stale memory.
 
 4. **The product build.** It cannot be fed known samples, so it is not tested
    for bit-exactness directly. Instead the build checks that the front-end and

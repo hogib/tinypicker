@@ -222,8 +222,10 @@ processing alone needs 40.
   main. It does not copy initialised data, so no variable may have a non-zero
   initial value; the gate checks this.
 - **Flashing and debugging.** `mspdebug uif -d /dev/ttyUSB0` with the eZ430
-  stick. The user must be in group `uucp` to open that device. Connecting to
-  the stick has not been tried yet for that reason.
+  stick; the user must be in group `uucp` to open that device. Programming,
+  verifying and reading memory work. Waiting at a breakpoint during a long
+  run does not: the link times out (`04-bit-exactness.md`, level 3). The chip
+  has two hardware breakpoints.
 - **Toolchain as installed, 2027-01-01.** `msp430-elf-gcc` 15.2.0, binutils
   2.45, newlib 4.5.0, TI's device files 9.3.1.2, mspdebug 0.26. GCC 15.2 was
   built from the AUR recipes with `CXX="x86_64-pc-linux-gnu-g++ -std=gnu++17"`
