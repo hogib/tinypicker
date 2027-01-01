@@ -1,7 +1,9 @@
-# 09 · Redesign (draft)
+# 09 · Redesign
 
-Status: 2027-01-01. **Draft for review; nothing here is decided.** It
-proposes the one redesign that the stopping rule allows after the first
+Status: 2027-01-01. The proposals under *For the author to decide* were
+accepted by the user on 2027-01-01 and are recorded in `05-evaluation.md`.
+The front end and decision below are still proposals, to be settled by the
+prototype. This describes the one redesign that the stopping rule allows after the first
 evaluation (`08-results.md`). No exact definition is given yet: the proposal
 is to prototype in floating point first and write the integer definition only
 when the prototype shows a gain. Everything below was measured on the search
@@ -129,10 +131,10 @@ If the prototype is not ahead of the better baseline on the search part at
 the whole-day operating point, the honest outcome is to stop without using
 attempt 2.
 
-## For the author to decide
+## Decided
 
-These change `05-evaluation.md` and must be fixed before validation is read
-again.
+Accepted as proposed by the user on 2027-01-01; recorded in
+`05-evaluation.md`, *Second attempt*.
 
 1. **The bar.** FilterPicker as written, or the better of the two baselines.
    Proposed: the better of the two.

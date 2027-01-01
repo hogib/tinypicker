@@ -58,6 +58,17 @@ False alarms are counted per hour on noise windows.
   noise that separates a good trigger from a poor one. The unscreened
   unmatched-trigger rate is therefore reported beside the screened rate for
   every detector. The screened rate sets the operating point.
+- **Changed for the second attempt (2027-01-01).** The first evaluation
+  (`08-results.md`) showed how large the bias is: at the screened operating
+  point the trigger and STA/LTA fired 8 to 9 unmatched triggers per hour on
+  whole days, FilterPicker about 2.4. For the second attempt the operating
+  point is set on whole unscreened days: each detector's threshold is the
+  most sensitive one whose rate of unmatched triggers is at or below 2 per
+  hour (0.5 per hour for the alarm setting), pooled over the part's whole-day
+  sample. A trigger is unmatched when it is given to no expected onset and
+  does not follow one within 120 s. The rate includes earthquakes missing
+  from the catalogue, so it is an upper bound on false alarms. The screened
+  rate is still reported.
 
 ## Metrics
 
@@ -310,6 +321,24 @@ Applied once, on the validation split, after tuning all three detectors.
   that the rule is final. This limits how often the validation split is used
   to choose.
 
+### Second attempt
+
+The first attempt ended in "stop" (`08-results.md`). The redesign is
+described in `09-redesign.md`. For it, by the user's decision of 2027-01-01:
+
+- **The bar is the better baseline.** tinypicker's recall must exceed that of
+  whichever of STA/LTA and FilterPicker has the higher recall on the
+  validation part, by at least 3 points, with the 95% interval of the paired
+  difference above zero.
+- **Operating point:** 2 unmatched triggers per hour on the validation
+  stations' whole days (see *False alarms*), thresholds re-derived there for
+  all three detectors, structural settings from the search part.
+- **Pick time:** median absolute pick error no worse than FilterPicker's by
+  more than 0.1 s, unchanged.
+- **Headline:** pooled recall on all expected onsets decides; the average
+  over stations is reported beside it.
+- The rule is final after this attempt.
+
 ## Freeze and test
 
 1. The method, the gain, the operating points of all three detectors and the
@@ -343,3 +372,12 @@ Fixed by the user on 2027-01-01:
 | stopping margin | 3 recall points |
 | data root | `~/data/tinypicker` |
 | retrigger interval, all detectors | 5 s |
+
+For the second attempt, fixed by the user on 2027-01-01:
+
+| | |
+|---|---|
+| bar | the better of STA/LTA and FilterPicker |
+| operating point | 2 unmatched triggers per hour on whole unscreened days; 0.5 for the alarm setting |
+| headline | pooled recall decides; station average reported |
+| margin, pick-time allowance | unchanged: 3 points, 0.1 s |
