@@ -281,7 +281,7 @@ stopping at 255; `age`, 16-bit, stopping at 511; `z`, 16-bit.
    `z = w_lo*c[0] + w_hi*c[1] + w_pair*min(c[0], c[1])`.
 4. Counters. `since` increases by one. `age` increases by one; in state 0
    it stops at 125, otherwise at 511.
-5. In state 0, when the sample was not clipped:
+5. In state 0:
    - if `z < T_on - P`, `age` is set to 0;
    - when the front end is ready and `since >= F`: if `z >= T_on`, `run`
      increases by one, else `run` is 0. When `run` reaches `H`: `state`
@@ -325,7 +325,7 @@ The search with the compiled trigger measures what these cost.
 | score | 2 |
 | **decision** | **8** |
 
-With the front end's 44 that is 52 static bytes against version 2's 58 and
+With the front end's 45 that is 53 static bytes against version 2's 58 and
 the limit of 60.
 
 ### Finding the constants

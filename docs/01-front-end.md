@@ -311,7 +311,7 @@ attempt*; `09-redesign.md`).
 **State.** Six smoothers `Y[1..6]`, two short envelopes `S[j]` and two long
 envelopes `L[j]` (`j` = 0 for `lo`, 1 for `hi`), all 32-bit signed and
 stored scaled; two ratios `rat[j]`, 8-bit signed; a sample counter `n`,
-16-bit. All zero at start.
+16-bit; a phase `q`, one byte. All zero at start.
 
 **Smoother.** `smooth(i, k, v)`: `Y[i] = Y[i] - (Y[i] >> k) + v`, and the
 result is `Y[i] >> k`. `Y[i]` holds the smoother's value times `2^k`.
@@ -329,12 +329,11 @@ result is `Y[i] >> k`. `Y[i]` holds the smoother's value times `2^k`.
    `abs(-32768)` taken as 32767.
 6. Envelopes: `S[j] = S[j] - (S[j] >> s) + r[j]`;
    `L[j] = L[j] - (L[j] >> l) + r[j]`.
-7. With `q = n mod 4` taken before `n` is increased: when `q` is 0 or 1,
-   the ratio of band `j = q` is refreshed:
+7. When the phase `q` is 0 or 1, the ratio of band `j = q` is refreshed:
    `rat[j] = sat8(lev[j] - max(base[j], floor))`.
-8. `n` increases by one, stopping at `2^l + 3` and from there cycling
-   through the four values that keep `n mod 4` advancing. The front end is
-   ready when `n >= 2^l`.
+8. `n` increases by one, stopping at `2^l`; the front end is ready when
+   `n = 2^l`. The phase of this sample is `q`; then `q` moves on, returning
+   to 0 after 3.
 
 The decision stage runs on the samples where `q` is 3 (`02-decision.md`),
 so a decision always reads ratios that are 2 and 3 samples old.
@@ -364,8 +363,8 @@ prototype's floor).
 | 2 short envelopes × 4 | 8 |
 | 2 long envelopes × 4 | 8 |
 | 2 ratios | 2 |
-| sample counter | 2 |
-| **front end** | **44** |
+| sample counter, phase | 3 |
+| **front end** | **45** |
 
 Version 2 measured 47. The shifts per sample are twelve 32-bit shifts for
 the smoothers (by 1, 2 or 3 bits, against 1 to 4 in version 2) and four for
@@ -381,7 +380,7 @@ void    tp_front_step(int16_t x);       /* once per sample */
 int8_t  tp_front_ratio(uint8_t band);   /* 0 lo, 1 hi; log2(S/L), 1/16 octave */
 int16_t tp_front_level(uint8_t band);   /* log2(S), 1/16 octave */
 uint8_t tp_front_ready(void);
-uint8_t tp_front_phase(void);           /* n mod 4 of the sample just taken */
+uint8_t tp_front_phase(void);           /* q of the sample just taken */
 ```
 
 ### Open
