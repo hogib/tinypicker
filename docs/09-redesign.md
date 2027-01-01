@@ -149,3 +149,62 @@ Accepted as proposed by the user on 2027-01-01; recorded in
    Proposed: keep pooled for the verdict, report both.
 5. **The margin and the pick-time allowance.** Proposed: unchanged (3 points,
    interval above zero, 0.1 s).
+
+## What happened (2027-01-01 and 02)
+
+All figures are on the search part at gain 2, 38,236 scored onsets, 80 whole
+days (1,920 h). None touches validation.
+
+**Prototype, pooled threshold.** With one threshold for all stations at 2
+unmatched triggers per hour, the floating-point prototype matched the tuned
+floating-point STA/LTA (difference −0.0 points, 90% interval −1.2 to +1.2).
+The leave-one-station-out check then showed that the pooled threshold does
+not hold the operating point on any station: PURS set it, ran at about 16
+per hour itself, and left the others at 0.03 to 0.4. The rule was changed to
+one threshold per station (`05-evaluation.md`, *Second attempt*).
+
+**Prototype, per-station thresholds.**
+
+| | station average | pooled | pick error | delay |
+|---|---:|---:|---:|---:|
+| prototype, all stations in the fit | 0.613 | 0.618 | 0.08 s | 0.46 s |
+| prototype, each station held out in turn | 0.596 | | | |
+| STA/LTA, best of 70 settings (Butterworth 2–10 Hz, 3 s / 5 s) | 0.579 | 0.575 | 0.11 s | 0.20 s |
+
+- Six of eight folds chose the same constants. All eight gave the top band
+  weight zero and chose the hold rule.
+- Any weight on the top band cost about 3 points. The band was dropped.
+- Accumulated excess: no setting within the pick and delay limits got above
+  0.583. It was left out.
+- The STA/LTA's best setting is on the edge of its grid at the longest STA;
+  the gain from 2 s to 3 s was 0.4 points.
+
+**Integer version 3, compiled.** The C trigger at the prototype's constants
+scored 0.607 station average and 0.613 pooled: half a point under the
+floating-point prototype. A coordinate descent over eleven constants (two
+passes, 77 settings) changed only the release (margin 16, one frame) and
+ended at:
+
+| unmatched per hour, per station | tinypicker pooled | station average | STA/LTA pooled | station average |
+|---:|---:|---:|---:|---:|
+| 0.5 | 0.392 | 0.426 | 0.373 | 0.412 |
+| 1 | 0.512 | 0.527 | 0.478 | 0.498 |
+| 2 | 0.613 | 0.609 | 0.575 | 0.579 |
+| 4 | 0.691 | 0.670 | 0.651 | 0.639 |
+| 8 | 0.737 | 0.691 | 0.722 | 0.693 |
+
+At 2 per hour the paired difference is +3.8 points, 90% interval +3.2 to
++4.4, on 2,125 station-days. tinypicker's pick error is 0.08 s against
+0.11 s; it declares a median 0.48 s after P against 0.20 s.
+
+Constants: `s = 7`, `l = 10`, `floor = -64`, `clip = 48`, `w_lo = w_hi = 1`,
+`w_pair = 0`, `H = 5`, `P = 16`, `D = 16`, `R = 1`; per-station `T_on` 24 to
+72. Budget: 1,346 bytes of code, 94 of 128 bytes of RAM, 2,540 cycles per
+sample.
+
+**What this does not show.** Both detectors were tuned and compared on the
+same stations, and tinypicker had more settings to choose from; the
+held-out prototype figure (0.596) is the fairer one to set against 0.579.
+The STA/LTA here is a floating-point stand-in for ayzek's, which agreed with
+it to half a point at the screened operating point. FilterPicker has not
+been run at this operating point. Validation is untouched.
