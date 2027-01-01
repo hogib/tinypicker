@@ -135,7 +135,15 @@ and not vendored.
   on 2027-01-01: this release has both `--detector stalta` and
   `--detector filterpicker`, with their parameter options.
 - **Input.** The requantised data is written back as miniSEED so the binary
-  reads it as it reads any replay.
+  reads it as it reads any replay. Found by trying it (2027-01-01,
+  `python/src/tinypicker/baselines.py`):
+  - the binary does not advance on a vertical alone, so the two horizontals
+    are written as zeros. Both baselines use the vertical only;
+  - it needs its models folder even for detectors that use no model;
+  - the segments of a station are laid one after another on an artificial
+    time line with 300 s between them. A gap restarts the binary's filters
+    and averages, as a reset restarts the trigger, so each segment is
+    detected on its own by all three detectors.
 - **Per-station triggers.** The `--record FILE` output. Its `D` lines are the
   station processors' own detections, written before the network stage
   combines stations: station, window start, declaration time, the detector's
